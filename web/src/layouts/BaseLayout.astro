@@ -16,6 +16,23 @@ const path = Astro.url.pathname;
 const pageTitle = title ? `${title} | ${siteMeta.name}` : siteMeta.name;
 const canonical = new URL(path, siteMeta.siteUrl).toString();
 const isActive = (href: string) => (href === '/' ? path === '/' : path.startsWith(href.replace(/\/$/, '')));
+
+// Prefetch same-site pages on hover/pointerdown so the next navigation is instant.
+// Prefetch (not prerender) so the analytics script never runs for pages nobody opens.
+const speculationRules = JSON.stringify({
+  prefetch: [
+    {
+      where: {
+        and: [
+          { href_matches: '/*' },
+          { not: { href_matches: '/assets/*' } },
+          { not: { href_matches: '/*.xml' } },
+        ],
+      },
+      eagerness: 'moderate',
+    },
+  ],
+});
 ---
 
 <!doctype html>
@@ -23,6 +40,10 @@ const isActive = (href: string) => (href === '/' ? path === '/' : path.startsWit
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#eee8de" data-theme-color />
+    <!-- Hold the first paint (and view-transition snapshot) until the header is parsed. -->
+    <link rel="expect" href="#site-header" blocking="render" />
     <meta name="generator" content={Astro.generator} />
     <title>{pageTitle}</title>
     <meta name="description" content={description} />
@@ -54,12 +75,17 @@ const isActive = (href: string) => (href === '/' ? path === '/' : path.startsWit
       data-site-id="0d10d28ab34a"
       defer
     ></script>
+    <script type="speculationrules" is:inline set:html={speculationRules} />
     <script is:inline>
       (() => {
-        const storedTheme = localStorage.getItem('af-theme');
+        let storedTheme = null;
+        try {
+          storedTheme = localStorage.getItem('af-theme');
+        } catch {}
         const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
         const theme = storedTheme === 'dark' || storedTheme === 'light' ? storedTheme : (prefersDark ? 'dark' : 'light');
         document.documentElement.dataset.theme = theme;
+        document.querySelector('meta[data-theme-color]')?.setAttribute('content', theme === 'dark' ? '#393736' : '#eee8de');
       })();
     </script>
     <slot name="head" />
@@ -67,7 +93,7 @@ const isActive = (href: string) => (href === '/' ? path === '/' : path.startsWit
   <body>
     <a class="skip-link" href="#main-content">Skip to content</a>
 
-    <header class="site-header">
+    <header class="site-header" id="site-header">
       <div class="shell site-header-inner">
         <a class="site-brand" href="/">
           <Image src={logoMark} width={44} height={44} alt="Alejandro Fontal logo" loading="eager" />
@@ -86,8 +112,7 @@ const isActive = (href: string) => (href === '/' ? path === '/' : path.startsWit
             type="button"
             class="menu-toggle"
             data-menu-toggle
-            aria-expanded="false"
-            aria-controls="site-menu"
+            popovertarget="site-menu"
             aria-label="Toggle navigation menu"
           >
             <iconify-icon icon="fa6-solid:bars" aria-hidden="true"></iconify-icon>
@@ -95,7 +120,7 @@ const isActive = (href: string) => (href === '/' ? path === '/' : path.startsWit
           </button>
         </div>
 
-        <div class="header-actions" id="site-menu" data-site-menu>
+        <div class="header-actions" id="site-menu" data-site-menu popover>
           <nav aria-label="Main">
             <ul class="nav-list">
               {
@@ -154,12 +179,39 @@ const isActive = (href: string) => (href === '/' ? path === '/' : path.startsWit
         const themeButtons = Array.from(document.querySelectorAll('[data-theme-toggle]'));
         const themeLabels = Array.from(document.querySelectorAll('[data-theme-label]'));
         const themeIcons = Array.from(document.querySelectorAll('[data-theme-icon]'));
+        const themeColorMeta = document.querySelector('meta[data-theme-color]');
+        const systemQuery = window.matchMedia('(prefers-color-scheme: dark)');
 
         if (!themeButtons.length || !themeLabels.length) return;
 
+        const systemTheme = () => (systemQuery.matches ? 'dark' : 'light');
+
+        const readStoredTheme = () => {
+          try {
+            const value = localStorage.getItem('af-theme');
+            return value === 'dark' || value === 'light' ? value : null;
+          } catch {
+            return null;
+          }
+        };
+
+        // Picking the theme the OS already uses clears the override, so the site follows
+        // the system again. Quarto posts keep their own key; write it too so both agree.
+        const storeTheme = (theme) => {
+          try {
+            if (theme === systemTheme()) {
+              localStorage.removeItem('af-theme');
+              localStorage.removeItem('quarto-color-scheme');
+            } else {
+              localStorage.setItem('af-theme', theme);
+              localStorage.setItem('quarto-color-scheme', theme === 'dark' ? 'alternate' : 'default');
+            }
+          } catch {}
+        };
+
         const applyTheme = (theme) => {
           root.dataset.theme = theme;
-          localStorage.setItem('af-theme', theme);
+          themeColorMeta?.setAttribute('content', theme === 'dark' ? '#393736' : '#eee8de');
           themeLabels.forEach((label) => {
             label.textContent = theme === 'dark' ? 'Dark theme' : 'Light theme';
           });
@@ -176,47 +228,39 @@ const isActive = (href: string) => (href === '/' ? path === '/' : path.startsWit
         themeButtons.forEach((button) => {
           button.addEventListener('click', () => {
             const nextTheme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+            storeTheme(nextTheme);
             applyTheme(nextTheme);
           });
+        });
+
+        // Follow OS changes while there is no explicit choice.
+        systemQuery.addEventListener('change', () => {
+          if (!readStoredTheme()) applyTheme(systemTheme());
+        });
+
+        // Keep other open tabs in sync.
+        window.addEventListener('storage', (event) => {
+          if (event.key !== 'af-theme' && event.key !== null) return;
+          applyTheme(readStoredTheme() ?? systemTheme());
         });
       })();
     </script>
     <script is:inline>
       (() => {
-        const menuButton = document.querySelector('[data-menu-toggle]');
+        // The menu is a popover: the browser handles open/close, Escape and outside clicks.
         const menu = document.querySelector('[data-site-menu]');
-        const desktopQuery = window.matchMedia('(min-width: 981px)');
+        const desktopQuery = window.matchMedia('(width > 980px)');
 
-        if (!(menuButton instanceof HTMLButtonElement) || !(menu instanceof HTMLElement)) return;
+        if (!(menu instanceof HTMLElement) || typeof menu.hidePopover !== 'function') return;
 
-        const setMenuState = (open) => {
-          menu.classList.toggle('is-open', open);
-          menuButton.setAttribute('aria-expanded', open ? 'true' : 'false');
-          document.body.classList.toggle('menu-open', open);
+        const closeMenu = () => {
+          if (menu.matches(':popover-open')) menu.hidePopover();
         };
 
-        setMenuState(false);
-
-        menuButton.addEventListener('click', () => {
-          const isOpen = menuButton.getAttribute('aria-expanded') === 'true';
-          setMenuState(!isOpen);
+        menu.querySelectorAll('a').forEach((link) => link.addEventListener('click', closeMenu));
+        desktopQuery.addEventListener('change', (event) => {
+          if (event.matches) closeMenu();
         });
-
-        menu.querySelectorAll('a').forEach((link) => {
-          link.addEventListener('click', () => setMenuState(false));
-        });
-
-        const onDesktopQueryChange = (event) => {
-          if (event.matches) {
-            setMenuState(false);
-          }
-        };
-
-        if (desktopQuery.addEventListener) {
-          desktopQuery.addEventListener('change', onDesktopQueryChange);
-        } else {
-          desktopQuery.addListener(onDesktopQueryChange);
-        }
       })();
     </script>
     <script is:inline>
@@ -231,6 +275,8 @@ const isActive = (href: string) => (href === '/' ? path === '/' : path.startsWit
 
         let lastY = getScrollY();
         let ticking = false;
+        // Set once the browser has evaluated scroll-state queries (see global.css).
+        let cssHidesHeader = false;
 
         const syncHeaderOffset = () => {
           if (!desktopQuery.matches) {
@@ -246,7 +292,7 @@ const isActive = (href: string) => (href === '/' ? path === '/' : path.startsWit
         const updateHeader = () => {
           const currentY = getScrollY();
 
-          if (!desktopQuery.matches) {
+          if (!desktopQuery.matches || cssHidesHeader) {
             header.classList.remove('is-hidden');
             lastY = currentY;
             ticking = false;
@@ -277,13 +323,17 @@ const isActive = (href: string) => (href === '/' ? path === '/' : path.startsWit
         syncHeaderOffset();
         updateHeader();
 
+        // Scroll-state queries resolve after the first layout, so probe a couple of frames in.
+        window.requestAnimationFrame(() => {
+          window.requestAnimationFrame(() => {
+            cssHidesHeader = getComputedStyle(document.body).getPropertyValue('--af-scroll-state').trim() === '1';
+            if (cssHidesHeader) header.classList.remove('is-hidden');
+          });
+        });
+
         window.addEventListener('scroll', onScroll, { passive: true });
         window.addEventListener('resize', onViewportChange);
-        if (desktopQuery.addEventListener) {
-          desktopQuery.addEventListener('change', onViewportChange);
-        } else {
-          desktopQuery.addListener(onViewportChange);
-        }
+        desktopQuery.addEventListener('change', onViewportChange);
       })();
     </script>
     <script is:inline>

@@ -25,9 +25,11 @@
   --radius-sm: 10px;
   --reading-width: 56rem;
   --header-offset: 5.8rem;
+  color-scheme: light;
 }
 
 :root[data-theme='dark'] {
+  color-scheme: dark;
   --bg: #393736;
   --bg-alt: #41403f;
   --paper: #474544;
@@ -63,16 +65,17 @@ body {
   padding: 0;
 }
 
-html {
-  scroll-behavior: smooth;
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
 }
 
 body {
-  min-height: 100vh;
+  min-height: 100dvh;
   position: relative;
   color: var(--ink);
   background: var(--bg);
-  color-scheme: light dark;
   font-family: 'Space Grotesk', 'Avenir Next', 'Segoe UI', sans-serif;
   font-size: 1.04rem;
   line-height: 1.68;
@@ -112,6 +115,14 @@ h4 {
   margin: 0;
   line-height: 1.08;
   letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+p,
+li,
+figcaption,
+blockquote {
+  text-wrap: pretty;
 }
 
 h1 {
@@ -202,6 +213,28 @@ body:has(main.page-content--quarto) .site-footer-inner {
   pointer-events: none;
 }
 
+/* Hide the fixed header while scrolling down, in CSS where scroll-state queries
+   know the scroll direction. --af-scroll-state tells the JS fallback to stand down. */
+html {
+  container-type: scroll-state;
+}
+
+@container scroll-state((scrolled: none) or (scrolled: top) or (scrolled: bottom)) {
+  body {
+    --af-scroll-state: 1;
+  }
+}
+
+@media (min-width: 981px) {
+  @container scroll-state((scrolled: bottom) and (scrollable: top)) {
+    .site-header {
+      transform: translateY(calc(-100% - 0.85rem));
+      opacity: 0.01;
+      pointer-events: none;
+    }
+  }
+}
+
 .site-header-inner {
   display: flex;
   align-items: center;
@@ -246,11 +279,25 @@ body:has(main.page-content--quarto) .site-footer-inner {
   color: var(--ink-soft);
 }
 
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.55rem;
-  justify-content: flex-end;
+/* The nav is a popover so the mobile menu gets light dismiss and Escape for free.
+   On desktop the UA popover styles are reset and it renders inline. */
+@media (width > 980px) {
+  .header-actions[popover] {
+    display: flex;
+    position: static;
+    inset: auto;
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    overflow: visible;
+    background: none;
+    color: inherit;
+    align-items: center;
+    gap: 0.55rem;
+    justify-content: flex-end;
+  }
 }
 
 .header-controls {
@@ -3392,15 +3439,56 @@ summary.entry-grid:hover .entry-title {
   display: inline-flex;
 }
 
-  .header-actions {
-    display: none;
-    grid-column: 1 / -1;
-    width: 100%;
-    padding-top: 0.2rem;
+  .site-header-inner {
+    anchor-name: --site-header;
   }
 
-  .header-actions.is-open {
+  .header-actions[popover] {
+    position: absolute;
+    inset: calc(0.75rem + 5.5rem) 4vw auto;
+    width: auto;
+    margin: 0;
+    padding: 0.6rem;
+    border: 1px solid var(--edge);
+    border-radius: var(--radius-xl);
+    background: var(--paper);
+    color: var(--ink);
+    box-shadow: var(--shadow-strong);
+  }
+
+  @supports (anchor-name: --a) {
+    .header-actions[popover] {
+      position-anchor: --site-header;
+      top: calc(anchor(bottom) + 0.5rem);
+      left: anchor(left);
+      right: anchor(right);
+    }
+  }
+
+  .header-actions:popover-open {
     display: grid;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .header-actions[popover] {
+      transition:
+        opacity 160ms ease,
+        translate 160ms ease,
+        display 160ms allow-discrete,
+        overlay 160ms allow-discrete;
+    }
+
+    .header-actions[popover]:not(:popover-open) {
+      opacity: 0;
+      translate: 0 -0.4rem;
+    }
+
+    @starting-style {
+      .header-actions:popover-open {
+        opacity: 0;
+        translate: 0 -0.4rem;
+      }
+    }
   }
 
   .header-actions nav {
@@ -3641,16 +3729,34 @@ summary.entry-grid:hover .entry-title {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .site-header {
-    transition: none !important;
+/* Cross-document view transitions: pages cross-fade and the fixed desktop header stays put. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
   }
+}
 
+@media (min-width: 981px) {
+  .site-header {
+    view-transition-name: site-header;
+  }
+}
+
+/* Reduced motion: keep colour and opacity feedback, drop movement. */
+@media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
-    animation: none !important;
-    transition: none !important;
-    scroll-behavior: auto !important;
+    transition-property: color, background-color, border-color, outline-color, text-decoration-color, box-shadow, opacity !important;
+  }
+
+  .reveal-in {
+    animation-name: fade-in;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
   }
 }

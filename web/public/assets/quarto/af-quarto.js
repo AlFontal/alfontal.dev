@@ -6,7 +6,6 @@
     const themeButtons = Array.from(document.querySelectorAll('.quarto-site-theme-toggle'));
     const themeLabels = Array.from(document.querySelectorAll('[data-theme-label]'));
     const themeIcons = Array.from(document.querySelectorAll('[data-theme-icon]'));
-    const menuButton = document.querySelector('.quarto-site-menu-toggle');
     const menu = document.querySelector('[data-site-menu]');
     const quartoContent = document.getElementById('quarto-content');
     const commentsEmbed = document.querySelector('.comments-panel-embed');
@@ -14,8 +13,12 @@
     const footer = document.querySelector('.site-footer');
     const desktopQuery = window.matchMedia('(min-width: 1101px)');
 
+    const themeColorMeta = document.querySelector('meta[data-theme-color]');
+    const systemQuery = window.matchMedia('(prefers-color-scheme: dark)');
+
     const syncTheme = () => {
       const isDark = body.classList.contains('quarto-dark');
+      themeColorMeta?.setAttribute('content', isDark ? '#393736' : '#eee8de');
       themeLabels.forEach((label) => {
         label.textContent = isDark ? 'Dark theme' : 'Light theme';
       });
@@ -27,12 +30,41 @@
       });
     };
 
+    // Share the choice with the Astro pages (af-theme). Picking the theme the OS already
+    // uses clears both keys, so the site follows the system again.
+    const storeTheme = () => {
+      const isDark = body.classList.contains('quarto-dark');
+      try {
+        if (isDark === systemQuery.matches) {
+          localStorage.removeItem('af-theme');
+          localStorage.removeItem('quarto-color-scheme');
+        } else {
+          localStorage.setItem('af-theme', isDark ? 'dark' : 'light');
+        }
+      } catch {}
+    };
+
     themeButtons.forEach((button) => {
       button.addEventListener('click', (event) => {
         event.preventDefault();
         window.quartoToggleColorScheme?.();
+        storeTheme();
         window.requestAnimationFrame(syncTheme);
       });
+    });
+
+    // Keep other open tabs in sync.
+    window.addEventListener('storage', (event) => {
+      if (event.key !== 'af-theme' && event.key !== null) return;
+      let stored = null;
+      try {
+        stored = localStorage.getItem('af-theme');
+      } catch {}
+      const wantDark = stored ? stored === 'dark' : systemQuery.matches;
+      if (wantDark !== body.classList.contains('quarto-dark')) {
+        window.quartoToggleColorScheme?.();
+        storeTheme();
+      }
     });
 
     new MutationObserver(syncTheme).observe(body, {
@@ -89,33 +121,16 @@
       link.classList.toggle('is-active', isActive);
     });
 
-    if (menuButton instanceof HTMLButtonElement && menu instanceof HTMLElement) {
-      const setMenuState = (open) => {
-        menu.classList.toggle('is-open', open);
-        menuButton.setAttribute('aria-expanded', open ? 'true' : 'false');
+    // The menu is a popover: the browser handles open/close, Escape and outside clicks.
+    if (menu instanceof HTMLElement && typeof menu.hidePopover === 'function') {
+      const closeMenu = () => {
+        if (menu.matches(':popover-open')) menu.hidePopover();
       };
 
-      setMenuState(false);
-      menuButton.addEventListener('click', () => {
-        const isOpen = menuButton.getAttribute('aria-expanded') === 'true';
-        setMenuState(!isOpen);
+      menu.querySelectorAll('a').forEach((link) => link.addEventListener('click', closeMenu));
+      window.matchMedia('(width > 980px)').addEventListener('change', (event) => {
+        if (event.matches) closeMenu();
       });
-
-      menu.querySelectorAll('a').forEach((link) => {
-        link.addEventListener('click', () => setMenuState(false));
-      });
-
-      const onDesktopChange = (event) => {
-        if (event.matches) {
-          setMenuState(false);
-        }
-      };
-
-      if (desktopQuery.addEventListener) {
-        desktopQuery.addEventListener('change', onDesktopChange);
-      } else {
-        desktopQuery.addListener(onDesktopChange);
-      }
     }
 
     // The margin ToC is hidden below 1300px, so mirror it as a collapsible box under the title.
@@ -171,6 +186,8 @@
     const getScrollY = () => window.scrollY || root.scrollTop || body.scrollTop || 0;
     let lastY = getScrollY();
     let ticking = false;
+    // Set once the browser has evaluated scroll-state queries (see af-quarto.css).
+    let cssHidesHeader = false;
 
     const syncHeaderOffset = () => {
       if (!desktopQuery.matches) {
@@ -185,7 +202,7 @@
     const updateHeader = () => {
       const currentY = getScrollY();
 
-      if (!desktopQuery.matches) {
+      if (!desktopQuery.matches || cssHidesHeader) {
         header.classList.remove('is-hidden');
         lastY = currentY;
         ticking = false;
@@ -216,13 +233,17 @@
     syncHeaderOffset();
     updateHeader();
 
+    // Scroll-state queries resolve after the first layout, so probe a couple of frames in.
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        cssHidesHeader = getComputedStyle(body).getPropertyValue('--af-scroll-state').trim() === '1';
+        if (cssHidesHeader) header.classList.remove('is-hidden');
+      });
+    });
+
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', onViewportChange);
-    if (desktopQuery.addEventListener) {
-      desktopQuery.addEventListener('change', onViewportChange);
-    } else {
-      desktopQuery.addListener(onViewportChange);
-    }
+    desktopQuery.addEventListener('change', onViewportChange);
   };
 
   if (document.readyState === 'loading') {

@@ -1,3 +1,11 @@
+<meta name="color-scheme" content="light dark">
+<!-- Cross-document view transitions. Inline because Chrome ignored the same rule in af-quarto.css. -->
+<style>@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }</style>
+<meta name="theme-color" content="#eee8de" data-theme-color>
+<link rel="expect" href="#site-header" blocking="render">
+<script type="speculationrules">
+{"prefetch":[{"where":{"and":[{"href_matches":"/*"},{"not":{"href_matches":"/assets/*"}},{"not":{"href_matches":"/*.xml"}}]},"eagerness":"moderate"}]}
+</script>
 <link rel="icon" type="image/svg+xml" href="/assets/media/logo_alejandro.svg">
 <link rel="stylesheet" href="/assets/quarto/af-quarto.css">
 <script src="https://code.iconify.design/iconify-icon/2.3.0/iconify-icon.min.js" defer></script>

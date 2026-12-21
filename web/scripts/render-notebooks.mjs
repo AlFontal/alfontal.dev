@@ -380,6 +380,8 @@ function injectPostMeta(html, frontMatter) {
 
   const tags = [
     `<link rel="canonical" href="${escapeAttr(url)}">`,
+    // Matches the card title on the home and blog pages (src/data/title-transition.ts).
+    `<style>h1.title { view-transition-name: post-title-${frontMatter.routePath.split('/').pop()}; }</style>`,
     `<meta property="og:type" content="article">`,
     `<meta property="og:site_name" content="Alejandro Fontal">`,
     `<meta property="og:title" content="${escapeAttr(frontMatter.title)}">`,

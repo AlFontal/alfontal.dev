@@ -2,6 +2,7 @@
 import { Image } from 'astro:assets';
 import { getCollection } from 'astro:content';
 import BaseLayout from '../layouts/BaseLayout.astro';
+import { titleTransition } from '../data/title-transition';
 import {
   externalPosts,
   homeAnchorCards,
@@ -28,6 +29,8 @@ const recentPosts = [...notebookPosts, ...externalPosts]
 ---
 
 <BaseLayout jsonLd={personJsonLd}>
+  <div class="hero-contours" aria-hidden="true"><div class="hero-contours-light"></div></div>
+
   <section class="hero-grid reveal-in">
     <article class="hero-card hero-stack">
       <p class="eyebrow">{homePage.eyebrow}</p>
@@ -152,7 +155,7 @@ const recentPosts = [...notebookPosts, ...externalPosts]
             <li>
               <article class="timeline-card recent-post">
                 <header>
-                  <h3>
+                  <h3 style={titleTransition(post.href)}>
                     <a href={post.href} class="recent-post-link">{post.title}</a>
                   </h3>
                   <span>{post.date}</span>
@@ -176,4 +179,29 @@ const recentPosts = [...notebookPosts, ...externalPosts]
       {interestTags.map((tag) => <li>{tag}</li>)}
     </ul>
   </section>
+
+  <script is:inline>
+    (() => {
+      // The contour lines brighten around the mouse. Only the light moves (a transform), so nothing repaints.
+      const light = document.querySelector('.hero-contours-light');
+      if (!light || !window.matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)').matches) return;
+
+      const area = light.parentElement;
+      let pointer = null;
+      let frame = 0;
+
+      const draw = () => {
+        frame = 0;
+        const { left, top, bottom } = area.getBoundingClientRect();
+        light.style.transform = `translate(${pointer.clientX - left}px, ${pointer.clientY - top}px)`;
+        light.classList.toggle('is-on', pointer.clientY < bottom);
+      };
+
+      window.addEventListener('pointermove', (event) => {
+        pointer = event;
+        frame ||= requestAnimationFrame(draw);
+      }, { passive: true });
+      document.documentElement.addEventListener('pointerleave', () => light.classList.remove('is-on'));
+    })();
+  </script>
 </BaseLayout>

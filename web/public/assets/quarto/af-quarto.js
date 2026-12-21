@@ -44,12 +44,37 @@
       } catch {}
     };
 
+    // Spread the new theme in a circle from the button; switch at once where that is unsupported.
+    let themeReveal = null;
+    const revealTheme = (button, update) => {
+      if (!document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        update();
+        return;
+      }
+      const box = button.getBoundingClientRect();
+      const x = box.left + box.width / 2;
+      const y = box.top + box.height / 2;
+      const reach = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+      // Percentages, because pixel values can be scaled differently inside the page snapshot.
+      const percent = (value, size) => `${(value / size) * 100}%`;
+      root.style.setProperty('--reveal-at', `${percent(x, innerWidth)} ${percent(y, innerHeight)}`);
+      root.style.setProperty('--reveal-radius', percent(reach, Math.hypot(innerWidth, innerHeight) / Math.SQRT2));
+      root.classList.add('theme-reveal');
+      const transition = document.startViewTransition(update);
+      themeReveal = transition;
+      transition.finished.finally(() => {
+        if (themeReveal === transition) root.classList.remove('theme-reveal');
+      });
+    };
+
     themeButtons.forEach((button) => {
       button.addEventListener('click', (event) => {
         event.preventDefault();
-        window.quartoToggleColorScheme?.();
-        storeTheme();
-        window.requestAnimationFrame(syncTheme);
+        revealTheme(button, () => {
+          window.quartoToggleColorScheme?.();
+          storeTheme();
+          syncTheme();
+        });
       });
     });
 

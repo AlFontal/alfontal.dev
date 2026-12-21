@@ -4,6 +4,7 @@ import { Image } from 'astro:assets';
 import { getCollection } from 'astro:content';
 import { blogPage, externalPosts } from '../../data/content';
 import BaseLayout from '../../layouts/BaseLayout.astro';
+import { titleTransition } from '../../data/title-transition';
 
 type BlogListingItem = {
   title: string;
@@ -51,7 +52,7 @@ const isOptimizedImage = (image: BlogListingItem['image']): image is ImageMetada
             <div class="editorial-entry-meta">
               <span>{post.date}</span>
             </div>
-            <h2>
+            <h2 style={titleTransition(post.href)}>
               <a href={post.href} class="editorial-entry-link">
                 {post.title}
               </a>

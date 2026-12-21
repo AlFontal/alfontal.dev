@@ -3785,21 +3785,68 @@ summary.entry-grid:hover .entry-title {
   }
 }
 
-@media (min-width: 1081px) {
-  .portrait-stack::before {
-    content: '';
-    position: absolute;
-    top: -3rem;
-    width: calc(min(100%, 22vw) + 6rem);
-    aspect-ratio: 1;
-    pointer-events: none;
-    background: var(--accent);
-    opacity: 0.28;
-    mask:
-      linear-gradient(black calc(100% - 5rem), transparent calc(100% - 2.5rem)),
-      url('/assets/media/contours.svg') center / contain no-repeat;
-    mask-composite: intersect;
+/* Elevation contours of Monte Fitz Roy, the mountain in the portrait. The artwork is
+   placed by its summit (66.67% across, 42.86% down), which sits behind the portrait. */
+.hero-contours {
+  --map-width: 2625px;
+  --map-height: calc(var(--map-width) * 14 / 42);
+  --summit-x: calc(50vw + min(590px, 46vw) - 9rem);
+  --summit-y: calc(var(--header-offset) + 12.5rem);
+  position: absolute;
+  inset: -1rem 0 auto;
+  height: 47rem;
+  z-index: -1;
+  pointer-events: none;
+  --line-strength: 26%;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--accent) var(--line-strength), transparent);
+  mask-image: url('/assets/media/contours.svg'), linear-gradient(black 55%, transparent);
+  mask-size: var(--map-width) var(--map-height), 100% 100%;
+  mask-position:
+    calc(var(--summit-x) - var(--map-width) * 0.6667) calc(var(--summit-y) - var(--map-height) * 0.4286),
+    0 0;
+  mask-repeat: no-repeat;
+  mask-composite: intersect;
+}
+
+@media (max-width: 1080px) {
+  .hero-contours {
+    --map-width: 1840px;
+    --summit-x: 82vw;
+    --summit-y: calc(var(--header-offset) + 5rem);
+    height: 32rem;
+    --line-strength: 20%;
   }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hero-contours {
+    animation: contours-spread 1.6s cubic-bezier(0.3, 0, 0.2, 1) both;
+  }
+}
+
+/* A soft light that follows the mouse; the script on the home page moves it. */
+.hero-contours-light {
+  position: absolute;
+  top: -20rem;
+  left: -20rem;
+  width: 40rem;
+  height: 40rem;
+  background: radial-gradient(closest-side, var(--accent-strong), color-mix(in srgb, var(--accent) 60%, transparent) 45%, transparent);
+  opacity: 0;
+  will-change: transform;
+  transition:
+    opacity 400ms ease,
+    transform 160ms ease-out;
+}
+
+.hero-contours-light.is-on {
+  opacity: 1;
+}
+
+@keyframes contours-spread {
+  from { clip-path: circle(0 at var(--summit-x) var(--summit-y)); }
+  to { clip-path: circle(120vmax at var(--summit-x) var(--summit-y)); }
 }
 
 @supports (animation-timeline: view()) and (animation-range: entry 0% entry 75%) {
@@ -3818,4 +3865,28 @@ summary.entry-grid:hover .entry-title {
 @keyframes project-reveal {
   from { opacity: 0.55; transform: scale(0.96); }
   to { opacity: 1; transform: scale(1); }
+}
+
+/* Keep the fixed header above post titles while they travel between pages. */
+::view-transition-group(site-header) { z-index: 1; }
+::view-transition-group(nav-pill) { z-index: 2; }
+
+/* Theme switch: the new theme opens in a circle from the button (see revealTheme). */
+.theme-reveal * {
+  view-transition-name: none !important;
+}
+
+.theme-reveal::view-transition-old(root),
+.theme-reveal::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+.theme-reveal::view-transition-new(root) {
+  animation: theme-reveal 520ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+@keyframes theme-reveal {
+  from { clip-path: circle(0 at var(--reveal-at)); }
+  to { clip-path: circle(var(--reveal-radius) at var(--reveal-at)); }
 }

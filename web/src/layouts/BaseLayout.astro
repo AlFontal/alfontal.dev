@@ -126,7 +126,10 @@ const speculationRules = JSON.stringify({
               {
                 navLinks.map((link) => (
                   <li>
-                    <a class={isActive(link.href) ? 'is-active' : ''} href={link.href}>{link.label}</a>
+                    <a class={isActive(link.href) ? 'is-active' : ''} href={link.href}>
+                      {isActive(link.href) && <span class="nav-pill" aria-hidden="true"></span>}
+                      {link.label}
+                    </a>
                   </li>
                 ))
               }

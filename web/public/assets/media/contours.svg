@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-210 -210 420 420">
+  <defs>
+    <path id="ridge" d="M-180 60 C-160 10 -220 -42 -166 -72 S-139 -164 -80 -156 S-10 -119 39 -161 S160 -195 158 -132 S212 -67 178 -15 S147 39 166 75 S143 166 94 141 S45 88 -17 104 S-118 187 -158 141 Q-202 114 -180 60Z"/>
+    <radialGradient id="fade">
+      <stop offset=".65" stop-color="white"/>
+      <stop offset="1" stop-color="white" stop-opacity="0"/>
+    </radialGradient>
+    <mask id="edge"><circle r="210" fill="url(#fade)"/></mask>
+  </defs>
+  <g fill="none" stroke="black" stroke-width=".9" mask="url(#edge)">
+    <use href="#ridge" transform="rotate(-14.4) scale(0.577)"/>
+    <use href="#ridge" transform="rotate(-12.8) scale(0.624)"/>
+    <use href="#ridge" transform="rotate(-11.2) scale(0.671)"/>
+    <use href="#ridge" transform="rotate(-9.6) scale(0.718)"/>
+    <use href="#ridge" transform="rotate(-8.0) scale(0.765)"/>
+    <use href="#ridge" transform="rotate(-6.4) scale(0.812)"/>
+    <use href="#ridge" transform="rotate(-4.8) scale(0.859)"/>
+    <use href="#ridge" transform="rotate(-3.2) scale(0.906)"/>
+    <use href="#ridge" transform="rotate(-1.6) scale(0.953)"/>
+    <use href="#ridge" transform="rotate(0.0) scale(1.000)"/>
+    <use href="#ridge" transform="rotate(1.6) scale(1.047)"/>
+    <use href="#ridge" transform="rotate(3.2) scale(1.094)"/>
+    <use href="#ridge" transform="rotate(4.8) scale(1.141)"/>
+    <use href="#ridge" transform="rotate(6.4) scale(1.188)"/>
+    <use href="#ridge" transform="rotate(8.0) scale(1.235)"/>
+    <use href="#ridge" transform="rotate(9.6) scale(1.282)"/>
+    <use href="#ridge" transform="rotate(11.2) scale(1.329)"/>
+    <use href="#ridge" transform="rotate(12.8) scale(1.376)"/>
+    <use href="#ridge" transform="rotate(14.4) scale(1.423)"/>
+    <use href="#ridge" transform="rotate(16.0) scale(1.470)"/>
+  </g>
+</svg>

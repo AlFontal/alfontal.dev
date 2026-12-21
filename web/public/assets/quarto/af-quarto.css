@@ -1050,3 +1050,49 @@ figure.figure {
     transition-property: color, background-color, border-color, outline-color, text-decoration-color, box-shadow, opacity !important;
   }
 }
+
+/* Move only the highlight between pages so the labels stay in place. */
+@media (min-width: 981px) and (prefers-reduced-motion: no-preference) {
+  .nav-list a.is-active {
+    position: relative;
+    background: transparent;
+    border-color: transparent;
+  }
+
+  .nav-pill {
+    position: absolute;
+    inset: -1px;
+    pointer-events: none;
+    border-radius: inherit;
+    border: 1px solid color-mix(in oklab, var(--af-accent) 32%, transparent);
+    background: color-mix(in oklab, var(--af-accent) 9%, transparent);
+    view-transition-name: nav-pill;
+  }
+
+  ::view-transition-group(nav-pill) {
+    animation-duration: 280ms;
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+@supports (animation-timeline: scroll()) {
+  @media screen and (prefers-reduced-motion: no-preference) {
+    body::after {
+      content: '';
+      position: fixed;
+      inset: 0 0 auto;
+      height: 2px;
+      z-index: 41;
+      pointer-events: none;
+      background: var(--af-accent);
+      transform-origin: left;
+      animation: reading-progress linear both;
+      animation-timeline: scroll(root block);
+    }
+  }
+}
+
+@keyframes reading-progress {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}

@@ -106,7 +106,10 @@ const recentPosts = [...notebookPosts, ...externalPosts]
         </div>
         <div class="portrait-meta-cloud">
           <p class="portrait-contact">
-            <a href={`mailto:${siteMeta.email}`}>{siteMeta.email}</a>
+            <a href={`mailto:${siteMeta.email}`}>
+              <iconify-icon icon="fa6-solid:envelope" aria-hidden="true"></iconify-icon>
+              <span>{siteMeta.email}</span>
+            </a>
           </p>
           <ul class="portrait-socials" aria-label="Social links">
             {

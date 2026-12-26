@@ -1,160 +1,210 @@
-// Stepper story: one D3 stage. Each phase names a view (timeline, lines, drift, revision,
-// network, mountains, peaks, certainty, simplex, slams, trust, limits, thanks) and its parameters; go(n) transitions the stage there.
-// Titles and notes are page text, set by the caller from PHASES; a note may be a function of
-// the data payload when it quotes the run.
-import { simplex } from "./simplex.131ada0f.js";
+// Stepper story: one D3 stage. Each phase names a view (a function in createStory) and its
+// parameters; go(n) transitions the stage there. Titles and notes are page text, set by the caller
+// from PHASES; a note or `foot` may be a function of the data payload when it quotes the run.
+// `chapter` groups the slides in the bottom bar. `foot` is small print under a chart (deck only).
+import { simplex } from "./simplex.09e3665a.js";
 import { wrap } from "./common.9b492e00.js";
 
 const SURF = ["Hard", "Clay", "Grass"];
+const round = Math.round;
+// 1-based slide number of a phase, for cross-references in the text.
+const slide = (label) => PHASES.findIndex((p) => p.label === label) + 1;
+
+const TIMELINE_FOOT = (d) => {
+  const near = Object.fromEntries(d.extras.timeline_near_misses.players.map((p) => [p.name, p.p_max]));
+  return "Rows: every player whose chance of being the strongest reached 25% in some two-week period. "
+    + `Kuerten peaked at ${round(near["Gustavo Kuerten"] * 100)}% (September 2000) and Murray at `
+    + `${(near["Andy Murray"] * 100).toFixed(1)}% (September 2016), so any cutoff from 11% to 38% gives the same `
+    + `${d.dominance.players.length} players.`;
+};
+const SIMPLEX_FOOT = (d) => `Peak: a player's highest rating since ${d.data.report_start}. The ratings stay fixed and only the `
+  + "surface weights change; how players would train or schedule under another calendar is not modelled. "
+  + `Chances are shares of ${d.extras.simplex_summary.draws} posterior draws.`;
 
 export const PHASES = [
-  { label: "Start", view: "title", title: "", note: "" },
-  { label: "A match", view: "winprob", bo5: false,
-    title: "Each match can be modelled as a weighted coin flip",
-    note: "The bigger the strength gap, the more likely the stronger player is to win. This is a "
-      + "Bradley–Terry model, using the same win-probability formula as Elo. On the usual Elo "
-      + "scale, a 100-point edge wins about 64% of the time, and a 550-point edge about 96%." },
-  { label: "Best of five", view: "winprob", bo5: true,
-    title: "Best of five makes the gap count more",
-    note: (d) => "Longer matches give the better player more chances. In best of five the model multiplies "
-      + `the strength gap by a learned ${d.model.kappa5.toFixed(2)} before turning it into a win probability: `
-      + "a 100-point edge wins about 69% instead of 64%. Upsets in Grand Slam matches are therefore less likely and generate stronger signals when they occur." },
-  { label: "Elo", view: "elo",
-    title: "The usual way: Elo",
-    note: "Elo nudges a player's rating after every match by K × (result − expected). Beating a weaker "
-      + "player earns little, but an upset moves both ratings a lot. Illustration with K = 32; the tuned Elo "
-      + "benchmark used later lets K shrink with experience, adds surface ratings and scales best of five." },
-  { label: "Versus Elo", view: "versus",
+  { chapter: "Method", label: "Start", view: "title", title: "", note: "" },
+  { chapter: "Method", label: "Match odds", view: "winprob", controls: "winprob",
+    title: "Each match is modelled as a weighted coin flip",
+    note: (d) => "The bigger the strength gap, the more likely the stronger player wins. This is a Bradley–Terry "
+      + "model with the same formula as Elo: 100 points wins about 64% of best-of-three matches and 550 points about "
+      + `96%. In best of five the model multiplies the gap by a learned ${d.model.kappa5.toFixed(2)}, so 100 points wins about 69%.` },
+  { chapter: "Method", label: "Versus Elo", view: "versus",
     title: "From Elo ratings to reconstructed careers",
-    note: "Both turn a strength gap into a win probability. They differ in how strength is estimated over "
-      + "time, whether past estimates can be revised, and how uncertainty is shown." },
-  { label: "Hidden strength", view: "lines", player: "Novak Djokovic", series: ["Overall"], draw: true,
+    note: "Elo moves both ratings after every match by K × (result − expected). This model uses the same win "
+      + "probability but estimates whole careers together, so past estimates can be revised and each one comes with "
+      + "its uncertainty." },
+  { chapter: "Method", label: "Hidden strength", view: "lines", player: "Novak Djokovic", series: ["Overall"], draw: true,
     title: "We observe results and estimate strength",
-    note: "Here is Djokovic's estimated strength, using his matches before and after each date. The line is "
-      + "the posterior median, with the shaded band containing the middle 50% of the model's estimates. Zero is "
-      + "the average strength of active players ranked 10th–100th by the model in that two-week period." },
-  { label: "Aging", view: "aging",
+    note: "Djokovic's estimated strength, using his matches before and after each date. The line is the "
+      + "posterior median and the band holds the middle 50% of the estimates. Zero is the average strength of the "
+      + "active players the model ranks 10th–100th in that two-week period." },
+  { chapter: "Method", label: "Aging", view: "aging",
     title: "A shared aging curve",
-    note: "The model learns one average age pattern for all players, relative to the field; each career "
-      + "then deviates from it. The fitted curve peaks around 23, then drops about 75 rating points from "
-      + "26 to 30 and about 200 by 34. This is the typical pattern, but individual careers may vary, and in fact elite players often deviate significantly." },
-  { label: "Drift", view: "drift",
-    title: "How quickly can strength change?",
-    note: (d) => "On top of the aging curve, strength drifts a little every two weeks modelled as a random walk. The "
-      + `model learns one drift size for all players, about ${Math.round(d.model.tau_points)} rating points `
-      + `per two weeks (about ${Math.round(d.model.tau_points * Math.sqrt(26) / 10) * 10} a year). Slow `
-      + "drift links nearby periods, so later results say more about earlier strength." },
-  { label: "Future", view: "revision",
-    title: "Can future matches change the past? Alcaraz's example.",
+    note: "The model learns one average age pattern for all players, relative to the field. It peaks around "
+      + "23, then drops about 75 rating points from 26 to 30 and about 200 by 34. Each career deviates from this "
+      + "pattern, and elite players often do so by a lot." },
+  { chapter: "Method", label: "Level vs. form", view: "localform", controls: "localform",
+    title: "Underlying level moves slower than form",
+    note: (d) => {
+      const s = d.local_form.seasons["Novak Djokovic"].find((r) => r[0] === 2011);
+      return "On top of the aging curve, strength follows a random walk. The fitted step is about "
+        + `${round(d.model.tau_points)} points per two weeks, or ${round(d.model.tau_points * Math.sqrt(26) / 10) * 10} a year, `
+        + "so each estimate averages over roughly one season on either side. In 2011 Djokovic's form was "
+        + `${round(s[5])}; the smoothed curve gives ${round(s[8])}.`;
+    } },
+  { chapter: "Method", label: "Future", view: "revision",
+    title: "Can future matches change the past? Alcaraz's example",
     note: "At the end of 2022 we had seen only part of Alcaraz's career. His later results are more "
-      + "evidence about how strong he already was. The model uses them to revisit its earlier estimate, "
+      + "evidence about how strong he already was, so the model revises that earlier estimate upwards, "
       + "while still allowing for real improvement in between." },
-  { label: "Opponents", view: "network",
+  { chapter: "Method", label: "Opponents", view: "network",
     title: "Every opponent tells us something",
-    note: "A win says something about your strength, but how much depends on how strong the opponent was. "
-      + "That opponent's other matches, including later ones, sharpen the picture. The model revisits "
+    note: "A win says something about your strength, and how much depends on how strong the opponent was. "
+      + "That opponent's other matches, including later ones, sharpen the picture. The model revises "
       + "these linked estimates together, so a later result can change how an old win reads." },
-  { label: "Surfaces", view: "lines", player: "Novak Djokovic", series: ["Hard", "Clay", "Grass"],
+  { chapter: "Method", label: "Surfaces", view: "lines", player: "Novak Djokovic", series: ["Hard", "Clay", "Grass"],
     ghost: "Overall", morph: true,
-    title: "One strength per surface",
-    note: (d) => "In this surface model, each player has three linked strengths: hard, clay and grass. Their "
-      + `two-week changes are strongly correlated (fitted ≈ ${d.model.rho.toFixed(2)}), so each surface `
-      + "informs the others, but they can grow apart. Dashed: overall, by each season's surface mix." },
-  { label: "Nadal", view: "lines", player: "Rafael Nadal", series: ["Hard", "Clay", "Grass"],
+    title: "Three linked strengths per player: hard, clay and grass",
+    note: (d) => "Each player has a separate strength on each surface. Their two-week changes are strongly correlated "
+      + `(fitted ≈ ${d.model.rho.toFixed(2)}), so a result on one surface informs the others, and the gaps between `
+      + "surfaces can widen or close during a career. Dashed: overall, by each season's surface mix." },
+  { chapter: "Method", label: "Nadal", view: "lines", player: "Rafael Nadal", series: ["Hard", "Clay", "Grass"],
     ghost: "Overall",
     title: "For Nadal, the surfaces separate much more",
     note: "The same model gives Nadal a much larger gap between surfaces. His clay peak is the highest "
-      + "rating on any surface in the data, about 120 points clear of "
-      + "the next-best clay player (Djokovic)." },
-  { label: "Who was strongest", view: "timeline", domain: ["1990-01-01", "2026-07-01"],
+      + "rating on any surface in the data, about 120 points above the next-best clay player (Djokovic)." },
+  { chapter: "Eras", label: "Who was strongest", view: "timeline", domain: ["1990-01-01", "2026-07-01"], foot: TIMELINE_FOOT,
     title: "Who was strongest at each point in time?",
-    note: "Each column covers two weeks, with each row representing a player. Darker cells mean the model gives that "
+    note: "Each row is a player and each column covers two weeks. Stronger colour means the model gives that "
       + "player a higher probability of being the strongest active player, using the tour's surface mix." },
-  { label: "Sampras", view: "timeline", domain: ["1991-01-01", "2000-01-01"], focus: ["Pete Sampras"],
+  { chapter: "Eras", label: "Sampras", view: "timeline", domain: ["1991-01-01", "2000-01-01"], focus: ["Pete Sampras"],
+    foot: TIMELINE_FOOT,
     title: "1993–1998: Sampras",
     note: "Sampras holds the top spot almost uncontested for six seasons. Before him, Lendl, Becker, Edberg "
-      + "and Courier share it, with the model rarely sure who was on top." },
-  { label: "Federer", view: "timeline", domain: ["2002-01-01", "2009-01-01"], focus: ["Roger Federer"],
+      + "and Courier share it, and the model is rarely sure who was on top." },
+  { chapter: "Eras", label: "Federer", view: "timeline", domain: ["2002-01-01", "2009-01-01"], focus: ["Roger Federer"],
+    foot: TIMELINE_FOOT,
     title: "2004–2007: Federer",
-    note: "One of the two most clear-cut stretches of dominance in the whole period. The other is "
-      + "Djokovic's in 2014–2016." },
-  { label: "Big Three", view: "timeline", domain: ["2007-06-01", "2024-01-01"],
-    focus: ["Roger Federer", "Rafael Nadal", "Novak Djokovic"],
-    title: "2008–2023: The Big Three era.",
-    note: "Djokovic leads for most of 2011–2016 and 2019–2023. Nadal moves in and out of the lead, and "
-      + "Federer returns to it in 2017. When several rows have similar shading, the model is less sure "
-      + "who was strongest." },
-  { label: "Sinner", view: "timeline", domain: ["2019-01-01", "2026-07-01"],
-    focus: ["Jannik Sinner", "Carlos Alcaraz"],
+    note: "One of the most clear-cut stretches of dominance in the whole period, along with Djokovic's in "
+      + "2014–2015 and 2021–2022." },
+  { chapter: "Eras", label: "Big Three", view: "timeline", domain: ["2007-06-01", "2024-01-01"],
+    focus: ["Roger Federer", "Rafael Nadal", "Novak Djokovic"], foot: TIMELINE_FOOT,
+    title: "2008–2023: the Big Three era",
+    note: "Nadal leads from spring 2008 to early 2011, and Djokovic for most of the years after that. The lead is open "
+      + "again in 2017–18, when Federer's chance climbs back to about 30% and Nadal is briefly ahead. When several "
+      + "rows have similar shading, the model is less sure who was strongest." },
+  { chapter: "Eras", label: "Sinner & Alcaraz", view: "timeline", domain: ["2019-01-01", "2026-07-01"],
+    focus: ["Jannik Sinner", "Carlos Alcaraz"], foot: TIMELINE_FOOT,
     title: "2024 to June 2026: Sinner and Alcaraz",
-    note: "Sinner and Alcaraz lead the recent period. Their newest estimates have no later results to "
-      + "learn from, so they can change as more matches arrive. The data stops at Roland Garros 2026."
-      + " The model favors consistency over higher peaks of form, so Sinner's favored most of the time."
-    },
-  { label: "By year", view: "mountains", panels: ["Overall"], x: "year",
+    note: (d) => {
+      const form = (n, y) => round(d.local_form.seasons[n].find((r) => r[0] === y)[5]);
+      const pair = (y) => `${form("Jannik Sinner", y)} against ${form("Carlos Alcaraz", y)} in ${y}`;
+      return "Sinner leads for most of this period. The model averages over about a season on either side "
+        + `(slide ${slide("Level vs. form")}), so a few great weeks move a rating less than a steady season does. In season-only form `
+        + `Sinner is ahead too: ${pair(2024)} and ${pair(2025)}. The newest estimates can still change as later results arrive.`;
+    } },
+  { chapter: "Big Three", label: "By year", view: "mountains", panels: ["Overall"], x: "year",
+    foot: "Each rating compares a player with ranks 10–100 at that time. Several players can be rated high at once, while "
+      + "an ATP ranking position belongs to one player at a time.",
     title: "Career trajectories: the Big Three by year",
-    note: "Their careers on the same calendar. Federer gets an early start, but Nadal and Djokovic arrive later."
-      + " Lines show posterior medians; bands contain the middle 50% of estimates. Next, align them by "
-      + "age to compare where each player was at the same stage of his career." },
-  { label: "By age", view: "mountains", panels: ["Overall"], x: "age",
+    note: "Their careers on the same calendar. Federer starts earlier; Nadal and Djokovic arrive later. "
+      + "Lines show posterior medians and bands contain the middle 50% of estimates. Next, the same curves "
+      + "aligned by age." },
+  { chapter: "Big Three", label: "By age", view: "mountains", panels: ["Overall"], x: "age",
+    foot: (d) => {
+      const p = d.local_form.dips, s = d.local_form.seasons;
+      const both = (n) => `${round(p[n].drop[1])} and ${round(p[n].recovery[1])}`;
+      const form = (n, y) => round(s[n].find((r) => r[0] === y)[5]);
+      return `Largest mid-career drop and later rebound of the smoothed level, in points: Djokovic ${both("Novak Djokovic")}, `
+        + `Nadal ${both("Rafael Nadal")}, Federer ${both("Roger Federer")}. In season-only form, Federer's 2013 `
+        + `(${form("Roger Federer", 2013)}) was about as low as Nadal's 2015 and 2016 (${form("Rafael Nadal", 2015)}, `
+        + `${form("Rafael Nadal", 2016)}) and Djokovic's 2017 (${form("Novak Djokovic", 2017)}).`;
+    },
     title: "Career trajectories: the Big Three by age",
-    note: "The same curves but now aligned by age. Nadal's rise was the earliest, Federer peaks around 24–25, and "
-      + "Djokovic reaches the highest summit, at "
-      + "around 27–28. All three stay strong well into their thirties, which is remarkable for professional tennis." },
+    note: "The same curves aligned by age. Nadal's rise was the earliest, Federer peaks around 24–25, and "
+      + "Djokovic reaches the highest peak, around 27–28. All three dipped mid-career, partly recovered and "
+      + "stayed strong well into their thirties." },
   // One surface at a time: the single panel keeps its curves, so they morph from surface to surface.
-  { label: "Hard", view: "mountains", panels: ["Hard"], x: "age", duration: 1400,
+  { chapter: "Big Three", label: "Hard", view: "mountains", panels: ["Hard"], x: "age", duration: 1400,
+    foot: "Matches on carpet count as hard.",
     title: "On hard courts, Djokovic leads",
-    note: "The same curves, but now using only each player's hard-court strength instead of the "
-      + "calendar-weighted overall." },
-  { label: "Grass", view: "mountains", panels: ["Grass"], x: "age", duration: 1400,
-    title: "On grass, Federer takes the edge over Djokovic",
-    note: "Now each player's grass-court strength. Federer takes the edge over Djokovic at the top, and Nadal's grass "
+    note: "The same comparison using only each player's hard-court strength, in place of the calendar-weighted overall." },
+  { chapter: "Big Three", label: "Grass", view: "mountains", panels: ["Grass"], x: "age", duration: 1400,
+    title: "On grass, Federer has the edge over Djokovic",
+    note: "Now each player's grass-court strength. Federer's peak is slightly above Djokovic's, and Nadal's grass "
       + "curve sits well below both." },
-  { label: "Clay", view: "mountains", panels: ["Clay"], x: "age", duration: 1400,
-    title: "On clay, there is no contest: Nadal is king.",
-    note: "Nadal's clay peak is the highest rating on any surface in the data, about 120 points clear of "
-      + "the next-best clay player (Djokovic). During a period in their late twenties, however, Novak and Rafa were extremely close." },
-  { label: "Peaks", view: "peaks",
-    title: "Each player's peak is on different surfaces, and each surface's peak is led by a different player",
+  { chapter: "Big Three", label: "Clay", view: "mountains", panels: ["Clay"], x: "age", duration: 1400,
+    title: "On clay, there is no contest: Nadal is king",
+    note: "Nadal's clay peak is the highest rating on any surface in the data, about 120 points above "
+      + "the next-best clay player (Djokovic). In their late twenties, however, Novak and Rafa were extremely close." },
+  { chapter: "Big Three", label: "Peaks", view: "peaks",
+    title: "A different peak leader on each surface",
     note: "Peak strength on each surface and overall (posterior median and 90% credible interval). Djokovic leads on hard, "
-      + "Nadal on clay, Federer on grass, and Djokovic has the highest calendar-weighted overall peak." },
-  { label: "Certainty", view: "certainty",
+      + "Nadal on clay and Federer on grass. Djokovic also has the highest calendar-weighted overall peak." },
+  { chapter: "Big Three", label: "Certainty", view: "certainty",
     title: "How certain are we?",
-    note: (d) => "Past strength is never known exactly. The models don't give a single rating but many plausible careers: a distribution of outcomes. "
-      + `In about ${Math.round(d.certainty.p_first_higher * 100)}% of them, Djokovic's overall `
-      + "peak is higher than Federer's." },
-  { label: "Weights", view: "simplex", highlight: null, build: true, duration: 600,
-    title: "But “overall strength” depends on how you weigh the surfaces",
-    note: "Here, each hexagon is a different mix of hard, clay and grass. Its colour shows the most likely peak "
-      + "leader, with fainter colours meaning less certainty. Djokovic is most likely to lead using the tour's "
-      + "surface mix (79%), the Grand Slam mix (74%) or equal weights (68%)." },
-  { label: "Where it flips", view: "simplex", highlight: ["Rafael Nadal", "Roger Federer"],
+    note: (d) => "The model gives many plausible careers for each player. This slide compares two players: in "
+      + `about ${round(d.certainty.p_first_higher * 100)}% of the draws, Djokovic's overall peak is higher than Federer's. `
+      + `Next, the same question for ${d.extras.simplex_summary.n_players} players at once and for every surface mix.` },
+  { chapter: "Big Three", label: "Weights", view: "simplex", controls: "pool", highlight: null, build: true, duration: 600,
+    foot: SIMPLEX_FOOT,
+    title: "“Overall strength” depends on how you weigh the surfaces",
+    note: "Each hexagon is a mix of hard, clay and grass, coloured by the most likely peak leader; fainter means less "
+      + "certain. Each player's skill on each surface stays fixed. Djokovic is most likely to lead with the tour's "
+      + "mix (79%), the Grand Slam mix (74%) or equal weights (68%), among all 36 players." },
+  { chapter: "Big Three", label: "Where it flips", view: "simplex", controls: "pool", highlight: ["Rafael Nadal", "Roger Federer"],
+    foot: SIMPLEX_FOOT,
     title: "Where Nadal and Federer take over",
-    note: "Nadal leads once clay counts for around >50% of the weight, and on clay alone he is almost "
-      + "certain (99.3%, 298/300 draws). Federer leads in mixes with at least 60% grass; the threshold depends on the "
-      + "remaining mix. Even on grass alone, his probability of the highest peak is 57%." },
-  { label: "Sinner & Alcaraz", view: "mountains", panels: ["Overall"],
+    note: (d) => "Nadal leads once clay is about half to 60% of the weight, and on clay alone he is almost certain (99.3%). "
+      + "Federer needs at least 60% grass, and on grass alone he has 57%. These chances are among "
+      + `${d.extras.simplex_summary.n_players} players: Sinner holds 7% on hard alone and Alcaraz 8% on grass alone.` },
+  { chapter: "Beyond peaks", label: "Peak vs. longevity", view: "longevity",
+    title: "Peak level and longevity",
+    note: "Further right means more elite seasons; higher means a higher peak. Djokovic, Federer and Nadal have the "
+      + "three highest peaks and 18 to 20 elite seasons each. Sinner already has the fourth-highest peak after "
+      + "five elite seasons." },
+  { chapter: "Beyond peaks", label: "Sinner & Alcaraz", view: "mountains", controls: "zoom", panels: ["Overall"],
     players: ["Roger Federer", "Rafael Nadal", "Novak Djokovic", "Jannik Sinner", "Carlos Alcaraz"],
     focus: ["Jannik Sinner", "Carlos Alcaraz"],
+    foot: (d) => `Data through Roland Garros 2026 (${d.data.end}). Each curve ends at the player's last match period.`,
     title: "Sinner and Alcaraz, so far",
-    note: "Their careers so far, against the Big Three at the same ages. Strength is relative to each "
-      + "player's field. Data "
-      + "runs until Roland Garros 2026, with the curves ending at each player's last match period." },
-  { label: "Slams", view: "slams",
+    note: "Their careers so far, against the Big Three (dashed) at the same ages. Strength is relative to each "
+      + "player's own field, so this compares how far each one stood above his rivals." },
+  { chapter: "Beyond peaks", label: "Unlikely Slams", view: "slams",
     title: "The most unlikely Grand Slam champions",
-    note: (d) => (d.slams ? "Some champions looked inevitable, but many others had almost no chance when play began. "
-      + `We replayed each Slam's draw in simulation, using only what the model knew before the first match. `
-      + `The median champion had a ${Math.round(d.slams.median * 100)}% chance; Kuerten at Roland Garros 1997 had `
-      + `about 1 in ${(Math.round(1 / d.slams.rows[0].p_title / 1000) * 1000).toLocaleString("en-US")}.`
-      : "TODO: pre-tournament title probabilities not computed yet.") },
-  { label: "Limits", view: "limits",
+    note: (d) => (d.slams ? "We replayed each Slam's draw in simulation, using only what the model knew before the first match. "
+      + `The median champion had a ${round(d.slams.median * 100)}% chance; Kuerten at Roland Garros 1997 had `
+      + `about 1 in ${(round(1 / d.slams.rows[0].p_title / 1000) * 1000).toLocaleString("en-US")}. `
+      + "Each stem shows how far below the median champion he started."
+      : "Pre-tournament title probabilities are not computed for this run.") },
+  { chapter: "Beyond peaks", label: "Without Big Three", view: "counterfactual", controls: "counterfactual",
+    title: "Grand Slams without the Big Three",
+    note: (d) => {
+      const c = d.counterfactual, m = c.scenarios.no_big_three.find((r) => r.name === "Andy Murray");
+      const dj = c.scenarios.no_nadal.find((r) => r.name === "Novak Djokovic");
+      return `We removed players from the ${c.slams.n} Slams since ${c.slams.first} and simulated the draws again. `
+        + `Without all three, Murray gains most: ${m.baseline.toFixed(1)} expected titles become ${m.cf.toFixed(1)}. `
+        + `Without Nadal alone, Djokovic gains ${dj.delta.toFixed(1)}, of which ${dj.by_slam["Roland Garros"].toFixed(1)} come at Roland Garros.`;
+    } },
+  { chapter: "Limits", label: "Limits", view: "limits",
     title: "What the model takes into account, and what it misses",
-    note: "A reconstruction of match-winning ability, within the limits of the observations and the "
+    note: "The model reconstructs match-winning ability from results, within the limits of the data and its "
       + "assumptions." },
-  { label: "Thanks", view: "thanks",
+  { chapter: "Limits", label: "Thanks", view: "thanks",
     title: "Thanks for reading",
     note: "What would you want the Tennis Time Machine to investigate next?" },
 ];
+
+// Toggles: [value, label] pairs; the first is the default. The choice lives in overlay.state.
+const CONTROLS = {
+  winprob: { label: "Match format", options: [["both", "Both"], ["bo3", "Best of 3"], ["bo5", "Best of 5"]] },
+  localform: { label: "Player", options: [["Novak Djokovic", "Djokovic"], ["Roger Federer", "Federer"],
+    ["Rafael Nadal", "Nadal"]] },
+  pool: { label: "Players compared", options: [["all", "All 36 players"], ["big_three", "Big Three only"]] },
+  zoom: { label: "Age range", options: [["young", "Under 26"], ["full", "Full career"]] },
+  counterfactual: { label: "Players removed", options: [["no_big_three", "No Big Three"], ["no_djokovic", "No Djokovic"],
+    ["no_nadal", "No Nadal"], ["no_federer", "No Federer"]] },
+};
 
 export function createStory(d3, data, opts) {
   // The stage takes the real pixel size of its container; layouts adapt to it.
@@ -173,10 +223,11 @@ export function createStory(d3, data, opts) {
   const clipId = `story-clip-${Math.random().toString(36).slice(2)}`;
   const clipRect = svg.append("defs").append("clipPath").attr("id", clipId).append("rect");
   const views = {};
-  for (const v of ["title", "winprob", "elo", "versus", "aging", "drift", "revision", "network", "timeline",
-    "lines", "mountains", "peaks", "certainty", "simplex", "slams", "trust", "limits", "thanks"]) {
+  for (const v of ["title", "winprob", "versus", "aging", "localform", "revision", "network", "timeline",
+    "lines", "mountains", "peaks", "certainty", "simplex", "longevity", "slams", "counterfactual", "trust", "limits",
+    "thanks"]) {
     views[v] = svg.append("g").attr("class", `view-${v}`).attr("opacity", 0)
-      .style("pointer-events", "none");
+      .style("pointer-events", "none").style("visibility", "hidden").attr("aria-hidden", "true");
   }
   const parseDate = d3.utcParse("%Y-%m-%d");
   const ratingY = [-280, 720];
@@ -203,6 +254,78 @@ export function createStory(d3, data, opts) {
       .attr("opacity", 0).transition().delay(delay).duration(400).attr("opacity", 1);
     return n * footSize() * 1.3 + fs * 0.6;
   };
+  // Tooltips and toggles exist only on the deck (components/overlay.js); without an overlay the views
+  // draw the same charts with their default choices, as record.mjs needs.
+  const overlay = opts.overlay;
+  const choice = (key) => overlay?.state[key] ?? CONTROLS[key].options[0][0];
+  const inset = (ph) => (overlay && ph.controls && !wide ? 42 : 0);   // phones: a row for the toggles
+  const surname = (n) => (n === "Juan Martin del Potro" ? "Del Potro" : n.split(" ").at(-1));
+  const halo = (s) => s.attr("stroke", P.bg).attr("stroke-width", 5).attr("stroke-linejoin", "round")
+    .attr("paint-order", "stroke");
+  const monthYear = d3.utcFormat("%b %Y");
+  // Point of a sorted series nearest to value v on `key`, or null when none is within tol.
+  const nearest = (pts, key, v, tol) => {
+    const i = d3.bisector((d) => d[key]).center(pts, v);
+    return pts[i] && Math.abs(pts[i][key] - v) <= tol ? pts[i] : null;
+  };
+  // Hover or tap inside `area` (stage px). find(px, py) returns the tooltip spec plus the marks to draw:
+  // `x` (vertical line and dots), `dots` [[y, colour], ...], `band` [y, height], `at` (tooltip anchor); or null.
+  // The hit rect takes no explicit pointer-events, so it stays inert while its view is hidden.
+  function hover(g, area, find) {
+    if (!overlay) return;
+    const cross = g.selectAll("g.cross").data([0]).join("g").attr("class", "cross").attr("opacity", 0)
+      .style("pointer-events", "none").raise();
+    const hit = g.selectAll("rect.hit").data([0]).join("rect").attr("class", "hit").attr("fill", "transparent")
+      .attr("x", area.x0).attr("y", area.y0).attr("width", Math.max(0, area.x1 - area.x0))
+      .attr("height", Math.max(0, area.y1 - area.y0)).raise();
+    const move = (event) => {
+      const [px, py] = d3.pointer(event, svg.node());
+      const spec = find(px, py);
+      if (!spec) { overlay.hide(); return; }
+      cross.attr("opacity", 1).selectAll("*").remove();
+      if (spec.band) {
+        cross.append("rect").attr("x", area.x0).attr("width", area.x1 - area.x0).attr("y", spec.band[0])
+          .attr("height", spec.band[1]).attr("rx", 4).attr("fill", P.ink).attr("fill-opacity", 0.07);
+      }
+      if (spec.dots && spec.line !== false) {
+        cross.append("line").attr("x1", spec.x).attr("x2", spec.x).attr("y1", area.y0).attr("y2", area.y1)
+          .attr("stroke", P.inkMuted).attr("stroke-width", 1);
+      }
+      for (const [cy, c] of spec.dots ?? []) {
+        cross.append("circle").attr("cx", spec.x).attr("cy", cy).attr("r", spec.line === false ? 10 : 4.5)
+          .attr("fill", spec.line === false ? "none" : c).attr("stroke", spec.line === false ? c : P.bg).attr("stroke-width", 1.5);
+      }
+      overlay.onHide = () => cross.attr("opacity", 0);
+      overlay.show(spec, ...(spec.at ?? [px, py]));
+    };
+    hit.on("pointermove", move).on("pointerdown", move)
+      .on("pointerleave", (event) => { if (event.pointerType === "mouse") overlay.hide(); });
+  }
+  // Small print from the phase (`foot`), for views whose nodes persist between slides. Returns the height
+  // of the view's longest one, so the charts keep the same scale from slide to slide.
+  const footText = (ph) => (typeof ph.foot === "function" ? ph.foot(data) : ph.foot);
+  const footHeights = {};
+  function phaseFoot(g, ph) {
+    if (!overlay) return 0;
+    footHeights[ph.view] ??= d3.max(PHASES.filter((p) => p.view === ph.view && p.foot), (p) => {
+      const k = g.append("text").attr("x", 0).attr("font-size", footSize());
+      const n = wrap(k, footText(p), W, footSize() * 1.3);
+      k.remove();
+      return n * footSize() * 1.3 + fs * 0.6;
+    }) ?? 0;
+    const str = ph.foot ? footText(ph) : null;
+    if (g.attr("data-foot") !== str) {
+      g.selectAll(".footnote").remove();
+      if (str) footnote(g, str);
+      g.attr("data-foot", str);
+    }
+    return footHeights[ph.view];
+  }
+
+  // Scale a group down (keeping the top left corner) when its content ends below `room`.
+  const fit = (g, bottom, room) => {
+    if (bottom > room) g.attr("transform", `scale(${room / bottom})`);
+  };
   // Seeded normal draws, so the illustrations look the same on every visit.
   const gauss = (seed) => {
     let s = seed >>> 0;
@@ -221,15 +344,15 @@ export function createStory(d3, data, opts) {
     lines.forEach((l, i) => g.append("text").attr("x", cx).attr("y", cy - (lines.length - 1 - i) * big * 1.05)
       .attr("text-anchor", "middle").attr("font-size", big).attr("font-weight", 700)
       .attr("letter-spacing", "-0.03em").attr("fill", P.ink).text(l));
-    const sub = g.append("text").attr("x", cx).attr("y", cy + big * 0.9).attr("text-anchor", "middle")
+    const sub = g.append("text").attr("x", cx).attr("y", cy + Math.max(big * 0.9, fs * 3)).attr("text-anchor", "middle")
       .attr("font-size", fs * 1.25).attr("fill", P.inkSecondary);
     wrap(sub, `Modelling the relative strength of every player using all ATP tour-level matches from ${data.data.fit_start} to `
-      + `${data.data.end}, with separate strengths on hard courts, clay and grass. Only match results (Win or Lose) are used to estimate each player's strength.`
+      + `${data.data.end}, with separate strengths on hard courts, clay and grass. Only match results (win or lose) are used to estimate each player's strength.`
       , Math.min(W * 0.8, 820), fs * 1.7);
     sub.selectAll("tspan").attr("x", cx);
     g.append("text").attr("x", cx).attr("y", H - fs * 2.2).attr("text-anchor", "middle")
       .attr("font-size", fs).attr("fill", P.accent).attr("font-weight", 600)
-      .text("Press → or Next to start");
+      .text(wide ? "Press → or Next to start" : "Swipe or tap Next to start");
     g.append("text").attr("x", cx).attr("y", H - fs * 0.6).attr("text-anchor", "middle")
       .attr("font-size", fs * 0.8).attr("fill", P.inkMuted).attr("font-family", "IBM Plex Mono, monospace")
       .text("Alejandro Fontal · October 2026");
@@ -242,11 +365,15 @@ export function createStory(d3, data, opts) {
   const pct = (v) => `${Math.round(v * 100)}%`;
   function winprob(ph, t) {
     const g = views.winprob;
-    const m = { l: wide ? 90 : 70, r: wide ? 60 : 30, t: Math.max(90, H * 0.22), b: 56 };
+    const top = inset(ph);
+    const m = { l: wide ? 90 : 70, r: wide ? 60 : 30, t: top + Math.max(90, H * 0.22), b: 56 };
     const x = d3.scaleLinear([0, 700], [m.l, W - m.r]);
     const y = d3.scaleLinear([0.5, 1], [H - m.b, m.t]);
     const curve = (bo5) => d3.line().x((d) => x(d)).y((d) => y(pwin(d, bo5)))(d3.range(0, 701, 5));
-    if (g.select(".bo3").empty()) {
+    const mode = choice("winprob"), show3 = mode !== "bo5", show5 = mode !== "bo3";
+    const formats = [{ k: "bo3", bo5: false, on: show3, col: P.ink }, { k: "bo5", bo5: true, on: show5, col: P.accent }];
+    const first = g.select(".bo3").empty();
+    if (first) {
       g.append("g").attr("class", "grid").attr("transform", `translate(${m.l},0)`)
         .call(d3.axisLeft(y).ticks(5).tickSize(-(W - m.l - m.r))).call(gridStyle);
       g.append("g").attr("transform", `translate(0,${H - m.b + 6})`)
@@ -259,18 +386,8 @@ export function createStory(d3, data, opts) {
       g.append("text").attr("transform", `translate(${fs},${(m.t + H - m.b) / 2}) rotate(-90)`)
         .attr("text-anchor", "middle").attr("font-size", fs * 0.85).attr("fill", P.inkSecondary)
         .text("Chance the stronger player wins");
-      g.append("path").attr("class", "bo5").attr("fill", "none").attr("stroke", P.accent)
-        .attr("stroke-width", 2.5).attr("stroke-dasharray", "7 5").attr("d", curve(true)).attr("opacity", 0);
-      g.append("text").attr("class", "bo5-label").attr("font-size", fs).attr("font-weight", 600)
-        .attr("fill", P.accent).attr("x", x(260)).attr("y", y(pwin(260, true)) - 12).attr("opacity", 0)
-        .text("Best of five");
-      g.append("path").attr("class", "bo3").attr("fill", "none").attr("stroke", P.ink)
-        .attr("stroke-width", 2.5).attr("d", curve(false));
-      g.append("text").attr("class", "bo3-label").attr("font-size", fs).attr("font-weight", 600)
-        .attr("fill", P.ink).attr("x", x(330)).attr("y", y(pwin(330, false)) + fs * 1.6)
-        .text("Best of three");
-      // Two players on a strength line above the chart, pulled apart as the marker moves.
-      const ly = m.t * 0.42;
+      // Two players on a strength line above the chart, pulled apart as the gap grows.
+      const ly = top + (m.t - top) * 0.42;
       g.append("line").attr("x1", m.l).attr("x2", W - m.r).attr("y1", ly).attr("y2", ly)
         .attr("stroke", P.grid).attr("stroke-width", 2);
       g.append("text").attr("x", m.l).attr("y", ly - fs * 1.1).attr("font-size", fs * 0.8)
@@ -279,101 +396,56 @@ export function createStory(d3, data, opts) {
       g.append("circle").attr("class", "pb").attr("cy", ly).attr("r", fs * 0.7).attr("fill", P.accent);
       g.append("line").attr("class", "gapline").attr("y1", ly + fs * 1.4).attr("y2", ly + fs * 1.4)
         .attr("stroke", P.inkSecondary).attr("stroke-width", 1.5);
-      g.append("circle").attr("class", "marker").attr("r", fs * 0.55).attr("fill", P.accent)
-        .attr("stroke", P.bg).attr("stroke-width", 2);
-      g.append("text").attr("class", "readout").attr("font-size", fs * 1.15).attr("font-weight", 700)
-        .attr("fill", P.ink);
-      g.append("g").attr("class", "callouts");
-    }
-    const set = (gap) => {
-      const p = pwin(gap, ph.bo5);
-      const base = m.l + 0.05 * (W - m.l - m.r);
-      g.select(".pa").attr("cx", base);
-      g.select(".pb").attr("cx", base + (x(gap) - x(0)));
-      g.select(".gapline").attr("x1", base).attr("x2", base + (x(gap) - x(0)));
-      g.select(".marker").attr("cx", x(gap)).attr("cy", y(p));
-      const flip = x(gap) > m.l + 0.62 * (W - m.l - m.r);    // keep the readout on screen
-      g.select(".readout").attr("text-anchor", flip ? "end" : "start")
-        .attr("x", x(gap) + (flip ? -fs : fs)).attr("y", y(p) + (ph.bo5 ? -fs * 0.9 : fs * 1.6))
-        .text(`${Math.round(gap)} pts → ${pct(p)}`);
-    };
-    g.select(".bo5").transition(t).attr("opacity", ph.bo5 ? 1 : 0);
-    g.select(".bo5-label").transition(t).attr("opacity", ph.bo5 ? 1 : 0);
-    const target = ph.bo5 ? 100 : 550;
-    g.transition("gap").duration(t.duration() ? 2200 : 0).ease(d3.easeCubicInOut).tween("gap", () => {
-      const start = ph.bo5 ? 550 : 0;
-      const i = d3.interpolateNumber(start, target);
-      return (u) => set(i(u));
-    });
-    // Callouts: the numbers quoted in the note.
-    const marks = ph.bo5 ? [[100, false], [100, true]] : [[100, false], [550, false]];
-    g.select(".callouts").selectAll("*").remove();
-    for (const [gap, bo5] of marks) {
-      const p = pwin(gap, bo5);
-      const c = g.select(".callouts").append("g").attr("opacity", 0);
-      c.append("line").attr("x1", x(gap)).attr("x2", x(gap)).attr("y1", y(0.5)).attr("y2", y(p))
-        .attr("stroke", bo5 ? P.accent : P.inkMuted).attr("stroke-dasharray", "3 3");
-      c.append("circle").attr("cx", x(gap)).attr("cy", y(p)).attr("r", 4)
-        .attr("fill", bo5 ? P.accent : P.ink);
-      c.append("text").attr("x", x(gap) - 8).attr("y", y(p) - 8).attr("text-anchor", "end")
-        .attr("font-size", fs * 0.9).attr("fill", bo5 ? P.accent : P.ink).text(pct(p));
-      c.transition().delay(t.duration() ? 2200 : 0).duration(400).attr("opacity", 1);
-    }
-  }
-
-  // ----------------------------------------------------------------------- elo
-  // Worked example (illustration, not data): A 1900 vs B 1800, K = 32.
-  function elo(ph, t) {
-    const g = views.elo;
-    g.selectAll("*").remove();
-    const K = 32, rA = 1900, rB = 1800;
-    const eA = 1 / (1 + 10 ** (-(rA - rB) / 400));
-    const cases = [
-      { head: "If the favourite wins", d: K * (1 - eA), win: "A" },
-      { head: "If the underdog wins (an upset)", d: -K * eA, win: "B" },
-    ];
-    const pad = fs * 1.5, cols = wide ? 2 : 1;
-    const pw = (W - (cols - 1) * pad) / cols, ph2 = (H - (cols === 1 ? pad : 0)) / (3 - cols);
-    const y = (b) => d3.scaleLinear([1770, 1930], [b + ph2 - fs * 1.5, b + fs * 6.2]);
-    const late = t.duration() ? 900 : 0;
-    cases.forEach((c, i) => {
-      const x0 = cols === 2 ? i * (pw + pad) : 0, y0 = cols === 2 ? 0 : i * (ph2 + pad);
-      const k = g.append("g");
-      const sy = y(y0);
-      k.append("rect").attr("x", x0).attr("y", y0).attr("width", pw).attr("height", ph2).attr("rx", 14)
-        .attr("fill", P.paper).attr("stroke", P.grid);
-      k.append("text").attr("x", x0 + fs).attr("y", y0 + fs * 1.8).attr("font-size", fs * 1.15)
-        .attr("font-weight", 700).attr("fill", P.ink).text(c.head);
-      k.append("g").attr("transform", `translate(${x0 + fs * 4},0)`)
-        .call(d3.axisLeft(sy).ticks(4).tickFormat(d3.format("d"))).call(axisStyle);
-      const players = [
-        { id: "A", r: rA, e: eA, col: P.accent, dx: 0.38 },
-        { id: "B", r: rB, e: 1 - eA, col: P.inkMuted, dx: 0.7 },
-      ];
-      for (const p of players) {
-        const delta = p.id === "A" ? c.d : -c.d;
-        const cx = x0 + pw * p.dx;
-        k.append("line").attr("x1", cx).attr("x2", cx).attr("y1", sy(p.r)).attr("y2", sy(p.r))
-          .attr("stroke", p.col).attr("stroke-width", 3)
-          .transition().delay(late).duration(1200).attr("y2", sy(p.r + delta));
-        k.append("circle").attr("cx", cx).attr("cy", sy(p.r)).attr("r", fs * 0.35).attr("fill", "none")
-          .attr("stroke", p.col).attr("stroke-dasharray", "2 2");
-        const dot = k.append("circle").attr("cx", cx).attr("cy", sy(p.r)).attr("r", fs * 0.6).attr("fill", p.col);
-        dot.transition().delay(late).duration(1200).ease(d3.easeCubicOut).attr("cy", sy(p.r + delta));
-        k.append("text").attr("x", cx).attr("y", y0 + fs * 3.6).attr("text-anchor", "middle")
-          .attr("font-size", fs).attr("font-weight", 700).attr("fill", p.col)
-          .text(`${p.id} · ${p.r}`);
-        k.append("text").attr("x", cx).attr("y", y0 + fs * 4.8).attr("text-anchor", "middle")
-          .attr("font-size", fs * 0.8).attr("fill", P.inkSecondary).text(`expected ${pct(p.e)}`);
-        const lab = k.append("text").attr("x", cx + fs).attr("y", sy(p.r + delta)).attr("dominant-baseline", "central")
-          .attr("font-size", fs * 1.1).attr("font-weight", 700).attr("fill", p.col).attr("opacity", 0)
-          .text(`${delta > 0 ? "+" : "−"}${Math.abs(delta).toFixed(1)}`);
-        lab.transition().delay(late + 1100).duration(400).attr("opacity", 1);
+      g.append("text").attr("class", "gaptext").attr("y", ly + fs * 2.6).attr("text-anchor", "middle")
+        .attr("font-size", fs * 0.85).attr("fill", P.inkSecondary);
+      const label = { bo3: [330, fs * 1.6, "start", "Best of three"], bo5: [215, -fs * 0.8, "end", "Best of five"] };
+      for (const f of formats) {
+        const k = g.append("g").attr("class", f.k).attr("opacity", 0);
+        k.append("path").attr("fill", "none").attr("stroke", f.col).attr("stroke-width", 2.5)
+          .attr("stroke-dasharray", f.bo5 ? "7 5" : null).attr("d", curve(f.bo5));
+        const [lx, dy, anchor, str] = label[f.k];
+        k.append("text").attr("font-size", fs).attr("font-weight", 600).attr("fill", f.col).attr("text-anchor", anchor)
+          .attr("x", x(lx)).attr("y", y(pwin(lx, f.bo5)) + dy).text(str);
+        // Callouts: the numbers quoted in the note, plus the other format at the same gap.
+        for (const gap of [100, 550]) {
+          const p = pwin(gap, f.bo5);
+          k.append("line").attr("x1", x(gap)).attr("x2", x(gap)).attr("y1", y(0.5)).attr("y2", y(p))
+            .attr("stroke", f.bo5 ? P.accent : P.inkMuted).attr("stroke-dasharray", "3 3");
+          k.append("circle").attr("cx", x(gap)).attr("cy", y(p)).attr("r", 4.5).attr("fill", f.col);
+          const up = f.bo5;     // best of five sits above, best of three below its point
+          k.append("text").attr("x", x(gap) + (up ? -8 : 9)).attr("y", y(p) + (up ? -8 : fs * 1.25))
+            .attr("text-anchor", up ? "end" : "start").attr("font-size", fs * 0.95).attr("font-weight", 700)
+            .attr("fill", f.col).call(halo).text(pct(p));
+        }
       }
+    }
+    for (const f of formats) g.select(`g.${f.k}`).transition(t).attr("opacity", f.on ? 1 : 0);
+    const set = (gap) => {
+      const base = m.l + 0.05 * (W - m.l - m.r), end = base + (x(gap) - x(0)) * 0.9;
+      g.select(".pa").attr("cx", base);
+      g.select(".pb").attr("cx", end);
+      g.select(".gapline").attr("x1", base).attr("x2", end);
+      g.select(".gaptext").attr("x", Math.max((base + end) / 2, m.l + fs * 4)).text(`gap: ${Math.round(gap)} points`);
+    };
+    if (first && t.duration()) {
+      g.transition("gap").duration(1800).ease(d3.easeCubicInOut).tween("gap", () => {
+        const i = d3.interpolateNumber(0, 100);
+        return (u) => set(i(u));
+      });
+    } else {
+      set(100);
+    }
+    hover(g, { x0: m.l, x1: W - m.r, y0: m.t, y1: H - m.b }, (px) => {
+      const gap = Math.round(x.invert(px) / 5) * 5, on = formats.filter((f) => f.on);
+      g.interrupt("gap");
+      set(gap);
+      return { x: x(gap), dots: on.map((f) => [y(pwin(gap, f.bo5)), f.col]), title: `${gap}-point gap`,
+        rows: on.map((f) => [f.bo5 ? "Best of five" : "Best of three", pct(pwin(gap, f.bo5)), f.col]) };
     });
   }
 
   // -------------------------------------------------------------------- versus
+  // A worked Elo update (illustration, not data: A 1900 vs B 1800, K = 32) above the comparison table.
   function versus(ph, t) {
     const g = views.versus;
     g.selectAll("*").remove();
@@ -388,48 +460,83 @@ export function createStory(d3, data, opts) {
         "Revises linked estimates across the whole match network"],
     ];
     const late = (i) => (t.duration() ? 300 + i * 220 : 0);
-    footnote(g, "Forecasts from this model still use only information available before each match.",
-      late(rows.length));
+    const fb = footnote(g, "Worked example with a fixed K = 32. The tuned Elo benchmark also uses surface ratings and scales best of five. "
+      + "When this model forecasts a match, it uses only information available before it.", late(rows.length + 1));
+    const body = g.append("g");
+    const K = 32, rA = 1900, rB = 1800, eA = 1 / (1 + 10 ** (-(rA - rB) / 400));
+    const cases = [
+      { head: wide ? "If the favourite (A) wins" : "Favourite (A) wins", d: K * (1 - eA) },
+      { head: wide ? "If the underdog (B) wins" : "Underdog (B) wins", d: -K * eA },
+    ];
+    const signed = (v) => `${v > 0 ? "+" : "−"}${Math.abs(v).toFixed(1)}`;
+    // Strip: the set-up on the left, then one box per result.
+    const pad = fs * 0.9, sh = fs * (wide ? 5.4 : 4.9);
+    const intro = body.append("text").attr("x", 0).attr("y", fs * 1.3).attr("font-size", fs * (wide ? 1.05 : 0.95))
+      .attr("font-weight", 700).attr("fill", P.ink).text(wide ? "One Elo update" : `One Elo update: A ${rA}, B ${rB}, K = ${K}. A wins ${pct(eA)}`);
     if (wide) {
-      const c0 = 0, c1 = W * 0.2, c2 = W * 0.56, rh = Math.min(fs * 6, (H - fs * 7) / rows.length);
-      const head = g.append("g");
-      [["", c0], ["Elo benchmark", c1], ["This model", c2]].forEach(([h, x]) => head.append("text").attr("x", x)
-        .attr("y", fs * 1.4).attr("font-size", fs * 1.2).attr("font-weight", 700)
-        .attr("fill", h === "This model" ? P.accent : P.ink).text(h));
-      rows.forEach(([lab, a, b], i) => {
-        const y0 = fs * 2.6 + i * rh;
-        const k = g.append("g").attr("opacity", 0);
-        k.append("line").attr("x1", 0).attr("x2", W).attr("y1", y0).attr("y2", y0).attr("stroke", P.grid);
-        k.append("text").attr("x", c0).attr("y", y0 + rh / 2 - fs * 0.3)
-          .attr("font-size", fs * 1.05).attr("font-weight", 600).attr("fill", P.ink).text(lab);
-        const ta = k.append("text").attr("x", c1).attr("y", y0 + rh / 2 - fs * 0.3).attr("font-size", fs)
-          .attr("fill", P.inkSecondary);
-        wrap(ta, a, c2 - c1 - fs * 2, fs * 1.3);
-        const tb = k.append("text").attr("x", c2).attr("y", y0 + rh / 2 - fs * 0.3).attr("font-size", fs)
-          .attr("font-weight", 500).attr("fill", P.ink);
-        wrap(tb, b, W - c2, fs * 1.3);
-        k.transition().delay(late(i)).duration(400).attr("opacity", 1);
+      ["", `A is rated ${rA}, B ${rB}; K = ${K}`, `Expected: A wins ${pct(eA)} of the time`].forEach((s, i) => {
+        if (s) body.append("text").attr("x", 0).attr("y", fs * (1.4 + i * 1.45)).attr("font-size", fs * 0.95)
+          .attr("fill", P.inkSecondary).text(s);
       });
+    }
+    const bx = wide ? W * 0.3 : 0, by = wide ? 0 : fs * 2.1, bw = (W - bx - pad) / 2;
+    cases.forEach((c, i) => {
+      const x0 = bx + i * (bw + pad), k = body.append("g").attr("opacity", 0);
+      k.append("rect").attr("x", x0).attr("y", by).attr("width", bw).attr("height", sh).attr("rx", 10)
+        .attr("fill", P.paper).attr("stroke", P.grid);
+      k.append("text").attr("x", x0 + pad).attr("y", by + fs * 1.5).attr("font-size", fs * 0.95).attr("font-weight", 700)
+        .attr("fill", P.ink).text(c.head);
+      [["A", rA, c.d, P.accent], ["B", rB, -c.d, P.inkSecondary]].forEach(([id, r, d, col], j) => {
+        const s = k.append("text").attr("x", x0 + pad + (wide ? j * (bw - pad) / 2 : 0))
+          .attr("y", by + fs * (wide ? 3.6 : 2.9 + j * 1.35)).attr("font-size", fs * (wide ? 1 : 0.88)).attr("fill", P.inkSecondary);
+        s.append("tspan").text(`${id} ${r} → ${(r + d).toFixed(1)}  `);
+        s.append("tspan").attr("font-weight", 700).attr("font-size", fs * (wide ? 1.15 : 0.95)).attr("fill", col).text(signed(d));
+      });
+      k.transition().delay(late(0) * (i + 1) * 0.6).duration(400).attr("opacity", 1);
+    });
+    const y1 = by + sh + fs * (wide ? 1.4 : 1.7);
+    let bottom;
+    if (wide) {
+      const c0 = 0, c1 = W * 0.2, c2 = W * 0.56, rh = Math.min(fs * 5.4, (H - fb - y1 - fs * 2.6) / rows.length);
+      [["Elo benchmark", c1, P.ink], ["This model", c2, P.accent]].forEach(([h, x, col]) => body.append("text").attr("x", x)
+        .attr("y", y1 + fs * 1.2).attr("font-size", fs * 1.15).attr("font-weight", 700).attr("fill", col).text(h));
+      rows.forEach(([lab, a, b], i) => {
+        const y0 = y1 + fs * 2.2 + i * rh;
+        const k = body.append("g").attr("opacity", 0);
+        k.append("line").attr("x1", 0).attr("x2", W).attr("y1", y0).attr("y2", y0).attr("stroke", P.grid);
+        const cell = (x, str, width, weight, col) => {
+          const s = k.append("text").attr("x", x).attr("font-size", fs * (x ? 1 : 1.05)).attr("font-weight", weight).attr("fill", col);
+          const n = wrap(s, str, width, fs * 1.3);
+          s.attr("y", y0 + rh / 2 + fs * 0.35 - (n - 1) * fs * 0.65);
+        };
+        cell(c0, lab, c1 - fs, 600, P.ink);
+        cell(c1, a, c2 - c1 - fs * 2, 400, P.inkSecondary);
+        cell(c2, b, W - c2, 500, P.ink);
+        k.transition().delay(late(i + 1)).duration(400).attr("opacity", 1);
+      });
+      bottom = y1 + fs * 2.2 + rows.length * rh;
     } else {
       // Phones: one block per row, Elo line then model line, wrapped to the width.
-      let y = fs;
-      const lh = fs * 1.25;
-      rows.forEach(([lab, a, b2], i) => {
-        const k = g.append("g").attr("opacity", 0);
-        k.append("line").attr("x1", 0).attr("x2", W).attr("y1", y - fs * 0.6).attr("y2", y - fs * 0.6)
+      let y = y1 + fs * 0.4;
+      const lh = fs * 1.2, air = Math.max(0.75, Math.min(2.4, (H - 400) / (fs * 9)));
+      rows.forEach(([lab, a, b], i) => {
+        const k = body.append("g").attr("opacity", 0);
+        k.append("line").attr("x1", 0).attr("x2", W).attr("y1", y - fs * Math.max(0.7, air / 2)).attr("y2", y - fs * Math.max(0.7, air / 2))
           .attr("stroke", P.grid);
         k.append("text").attr("x", 0).attr("y", y + fs * 0.6).attr("font-size", fs)
           .attr("font-weight", 700).attr("fill", P.ink).text(lab);
-        y += fs * 1.9;
+        y += fs * 1.85;
         const ta = k.append("text").attr("x", 0).attr("y", y).attr("font-size", fs * 0.88)
           .attr("fill", P.inkSecondary);
-        y += wrap(ta, `Elo benchmark: ${a}`, W, lh) * lh;
+        y += wrap(ta, `Elo: ${a}`, W, lh) * lh;
         const tb = k.append("text").attr("x", 0).attr("y", y).attr("font-size", fs * 0.88)
           .attr("fill", P.accent).attr("font-weight", 500);
-        y += wrap(tb, `Model: ${b2}`, W, lh) * lh + fs * 0.9;
-        k.transition().delay(late(i)).duration(400).attr("opacity", 1);
+        y += wrap(tb, `Model: ${b}`, W, lh) * lh + fs * air;
+        k.transition().delay(late(i + 1)).duration(400).attr("opacity", 1);
       });
+      bottom = y;
     }
+    fit(body, bottom, H - fb);
   }
 
   // --------------------------------------------------------------------- aging
@@ -470,72 +577,91 @@ export function createStory(d3, data, opts) {
     drawOn(g.select(".curve"), t);
   }
 
-  // --------------------------------------------------------------------- drift
-  // Illustration, not data: random walks run backwards from a strength known at "now", with the
-  // fitted drift and three times that. The fan is the 90% range of the earlier strength.
-  function drift(ph, t) {
-    const g = views.drift;
+  // ----------------------------------------------------------------- localform
+  // Season-only form against the smoothed curve (analysis/local_form.py). Both are overall strength
+  // from the stored R draws, so the numbers differ slightly from the calendar-weighted curves.
+  function localform(ph, t) {
+    const g = views.localform;
     g.selectAll("*").remove();
-    const tau = data.model.tau_points, n = 78, z90 = 1.645;
-    const fb = footnote(g, "Illustration: simulated random walks. θ[t+1] = θ[t] + ε[t], "
-      + "ε ~ Normal(0, τ²), for the part of strength the aging curve does not explain. One τ for all "
-      + "players (shared across surfaces in the surface model). Uncertainty also grows during long breaks "
-      + "without matches.", t.duration() ? 1800 : 0);
-    const panels = [
-      { head: `Slow drift: the fitted ≈ ${Math.round(tau)} points per two weeks`, tau, seed: 7 },
-      { head: "Fast drift: three times as much, for comparison", tau: 3 * tau, seed: 11 },
-    ];
-    const gap = fs * 2, cols = wide ? 2 : 1;
-    const pw = (W - (cols - 1) * gap) / cols;
-    const pht = (H - fb - (cols === 1 ? gap : 0)) / (3 - cols);
-    panels.forEach((p, i) => {
-      const x0 = cols === 2 ? i * (pw + gap) : 0, y0 = cols === 2 ? 0 : i * (pht + gap);
-      const m = { l: 56, r: 16, t: fs * 2.4, b: fs * 2.6 };
-      const x = d3.scaleLinear([-n, 0], [x0 + m.l, x0 + pw - m.r]);
-      const y = d3.scaleLinear([-460, 460], [y0 + pht - m.b, y0 + m.t]);
-      const k = g.append("g");
-      const cid = `${clipId}-drift-${i}`;
-      k.append("clipPath").attr("id", cid).append("rect").attr("x", x0 + m.l).attr("y", y0 + m.t)
-        .attr("width", pw - m.l - m.r + fs).attr("height", pht - m.t - m.b);
-      k.append("text").attr("x", x0).attr("y", y0 + fs * 1.1).attr("font-size", fs * 1.05)
-        .attr("font-weight", 600).attr("fill", P.ink).text(p.head);
-      k.append("g").attr("transform", `translate(${x0 + m.l},0)`)
-        .call(d3.axisLeft(y).tickValues([-400, -200, 0, 200, 400]).tickSize(-(pw - m.l - m.r)))
-        .call(gridStyle);
-      k.append("g").attr("transform", `translate(${x0 + m.l - 6},0)`)
-        .call(d3.axisLeft(y).tickValues([-400, -200, 0, 200, 400]).tickSize(0)
-          .tickFormat((v) => (v > 0 ? `+${v}` : `${v}`))).call(axisStyle).select(".domain").remove();
-      k.append("g").attr("transform", `translate(0,${y0 + pht - m.b + 6})`)
-        .call(d3.axisBottom(x).tickValues([-78, -52, -26, 0]).tickSizeOuter(0)
-          .tickFormat((v) => (v ? `${-v / 26} yr before` : "known"))).call(axisStyle);
-      const ks = d3.range(0, n + 1);
-      const plot = k.append("g").attr("clip-path", `url(#${cid})`);
-      const fan = plot.append("path").attr("fill", P.accent).attr("fill-opacity", 0.12)
-        .attr("d", d3.area().x((j) => x(-j)).y0((j) => y(-z90 * p.tau * Math.sqrt(j)))
-          .y1((j) => y(z90 * p.tau * Math.sqrt(j)))(ks));
-      const rnd = gauss(p.seed);
-      const walks = d3.range(7).map(() => {
-        let v = 0;
-        return ks.map((j) => { if (j) v += p.tau * rnd(); return [j, v]; });
-      });
-      const paths = plot.selectAll("path.walk").data(walks).join("path").attr("class", "walk")
-        .attr("fill", "none").attr("stroke", P.inkSecondary).attr("stroke-width", 1.2)
-        .attr("stroke-opacity", 0.55).attr("d", d3.line().x((d) => x(-d[0])).y((d) => y(d[1])));
-      k.append("circle").attr("cx", x(0)).attr("cy", y(0)).attr("r", fs * 0.45).attr("fill", P.accent);
-      const spread = Math.round(z90 * p.tau * Math.sqrt(n));
-      const lab = k.append("text").attr("x", x(-n) + 8).attr("y", Math.max(y(spread) - 8, y0 + m.t + fs * 1.2)).attr("font-size", fs * 0.95)
-        .attr("font-weight", 600).attr("fill", P.accent).attr("stroke", P.bg).attr("stroke-width", 5)
-        .attr("paint-order", "stroke").text(`3 years earlier: ±${spread} points`);
-      // Draw the walks backwards from the known point, then reveal the fan and its label.
-      if (t.duration()) {
-        paths.each(function () {
-          const len = this.getTotalLength();
-          d3.select(this).attr("stroke-dasharray", `${len} ${len}`).attr("stroke-dashoffset", -len)
-            .transition().delay(i * 300).duration(1500).ease(d3.easeCubicOut).attr("stroke-dashoffset", 0);
-        });
-        fan.attr("opacity", 0).transition().delay(1300 + i * 300).duration(600).attr("opacity", 1);
-        lab.attr("opacity", 0).transition().delay(1500 + i * 300).duration(400).attr("opacity", 1);
-      }
+    const L = data.local_form, name = choice("localform"), col = color(name);
+    const curve = L.curves[name].map(([d, lo, form, hi, level, ok]) => ({ x: parseDate(d), lo, form, hi, level, ok }));
+    const [y0, y1] = [curve[0].x, curve.at(-1).x].map((d) => d.getUTCFullYear());
+    const seasons = L.seasons[name].filter((r) => r[0] >= y0 && r[0] <= y1).map(([year, n, wins, q05, q25, q50, q75, q95, level]) => ({
+      year, n, wins, q05, q50, q95, level, x: new Date(Date.UTC(year, 6, 2)), few: n < L.min_matches }));
+    const late = t.duration() ? 1 : 0;
+    const fb = footnote(g, `Form is effective strength in a short window, estimated from that window's matches alone. Season dots pale `
+      + `below ${L.min_matches} matches; the thin line uses a moving window (standard deviation ${round(L.kernel_sd_days / 7)} weeks). `
+      + "The smoothed line is overall strength, a few points away from the calendar-weighted curves on the other slides.", late * 1800);
+    const capY = wide ? Math.max(fs * 2.6, 42) : inset(ph) + fs * 2.6;    // clear of the toggles on small laptops
+    const m = { l: 72, r: wide ? 24 : 12, t: capY + fs * (wide ? 0.9 : 5.2), b: fb + 30 };
+    const x = d3.scaleUtc([Date.UTC(y0, 0, 1), Date.UTC(y1 + 1, 0, 1)], [m.l, W - m.r]);
+    const y = d3.scaleLinear([Math.min(d3.min(seasons, (d) => d.q05), d3.min(curve, (d) => (d.ok ? d.form : Infinity))) - 10,
+      d3.max(seasons, (d) => d.q95) + 10], [H - m.b, m.t]).nice();
+    g.append("g").attr("transform", `translate(${m.l},0)`)
+      .call(d3.axisLeft(y).ticks(6).tickSize(-(W - m.l - m.r))).call(gridStyle);
+    g.append("g").attr("transform", `translate(0,${H - m.b + 6})`)
+      .call(d3.axisBottom(x).ticks(wide ? 10 : 5).tickSizeOuter(0)).call(axisStyle);
+    g.append("g").attr("transform", `translate(${m.l - 6},0)`)
+      .call(d3.axisLeft(y).ticks(6).tickSize(0)).call(axisStyle).select(".domain").remove();
+    g.append("text").attr("transform", `translate(${wide ? 16 : 18},${(m.t + H - m.b) / 2}) rotate(-90)`)
+      .attr("text-anchor", "middle").attr("font-size", fs * 0.85).attr("fill", P.inkSecondary)
+      .text(wide ? "Rating points above the 10th–100th best players" : "Points above 10th–100th");
+    // Legend, then one line about the season where form and level differ most.
+    let lx = wide ? m.l : 0;
+    const ly = inset(ph) + fs * 0.7;
+    const entry = (label, mark, w) => {
+      const k = g.append("g").attr("transform", `translate(${lx},${ly})`);
+      mark(k);
+      const s = k.append("text").attr("x", w + fs * 0.5).attr("dominant-baseline", "central").attr("font-size", fs * 0.9)
+        .attr("font-weight", 600).attr("fill", P.ink).text(label);
+      lx += w + fs * 1.9 + s.node().getComputedTextLength();
+    };
+    entry(wide ? "Smoothed level" : "Smoothed", (k) => k.append("line").attr("x2", fs * 1.4).attr("stroke", col)
+      .attr("stroke-width", 3.2), fs * 1.4);
+    entry(wide ? "Form in one season, 90% interval" : "Season form, 90%", (k) => {
+      k.append("line").attr("x1", fs * 0.4).attr("x2", fs * 0.4).attr("y1", -fs * 0.6).attr("y2", fs * 0.6)
+        .attr("stroke", P.ink).attr("stroke-width", 1.4);
+      k.append("circle").attr("cx", fs * 0.4).attr("r", 4).attr("fill", P.ink);
+    }, fs * 0.8);
+    entry(wide ? "Form in a moving window" : "Moving window", (k) => k.append("line").attr("x2", fs * 1.2)
+      .attr("stroke", P.inkMuted).attr("stroke-width", 1.4), fs * 1.2);
+    const top = d3.greatest(seasons.filter((d) => !d.few), (d) => d.q50 - d.level);
+    const cap = g.append("text").attr("x", wide ? m.l : 0).attr("y", capY).attr("font-size", fs * 0.95).attr("fill", P.inkSecondary);
+    const cmp = L.comparisons;
+    wrap(cap, name === "Novak Djokovic"
+      ? `His form in 2011 beats every season of 2012–14 with ${pct(cmp.p_djokovic_2011_above_each_of_2012_2014)} probability; the smoothed curve rates 2012–14 higher.`
+      : `${top.year}: ${top.wins} wins in ${top.n} matches. Form ${round(top.q50)}, smoothed level ${round(top.level)}.`,
+    W - (wide ? m.l : 0) - 8, fs * 1.25);
+    const line = d3.line().defined((d) => d.ok).x((d) => x(d.x)).y((d) => y(d.form));
+    const window_ = g.append("path").attr("fill", "none").attr("stroke", P.inkMuted).attr("stroke-width", 1.4)
+      .attr("d", line(curve));
+    const level = g.append("path").attr("fill", "none").attr("stroke", col).attr("stroke-width", 3.2)
+      .attr("d", d3.line().x((d) => x(d.x)).y((d) => y(d.level))(curve));
+    drawOn(level, t, 1200);
+    if (late) window_.attr("opacity", 0).transition().delay(1500).duration(500).attr("opacity", 1);
+    seasons.forEach((d, i) => {
+      const k = g.append("g").attr("opacity", 0), tone = d === top ? 1 : d.few ? 0.35 : 0.8;
+      k.append("line").attr("x1", x(d.x)).attr("x2", x(d.x)).attr("y1", y(d.q05)).attr("y2", y(d.q95))
+        .attr("stroke", P.ink).attr("stroke-width", 1.4);
+      k.append("circle").attr("cx", x(d.x)).attr("cy", y(d.q50)).attr("r", d === top ? 6.5 : 4.5).attr("fill", P.ink)
+        .attr("stroke", P.bg).attr("stroke-width", 1.5);
+      k.transition().delay(late * (900 + i * 60)).duration(350).attr("opacity", tone);
+    });
+    const tags = g.append("g").attr("opacity", 0);
+    for (const [v, dy, c, str] of [[top.q50, -0.5, P.ink, `${top.year} form: ${round(top.q50)}`],
+      [top.level, 2, col, `smoothed: ${round(top.level)}`]]) {
+      const flip = x(top.x) > W * 0.7;      // keep the label on the stage
+      tags.append("text").attr("x", x(top.x) + (flip ? -11 : 11)).attr("text-anchor", flip ? "end" : "start")
+        .attr("y", y(v) + dy * fs).attr("font-size", fs).attr("font-weight", 700)
+        .attr("fill", c).call(halo).text(str);
+    }
+    tags.transition().delay(late * 1700).duration(350).attr("opacity", 1);
+    hover(g, { x0: m.l, x1: W - m.r, y0: m.t, y1: H - m.b }, (px) => {
+      const d = seasons.find((s) => s.year === x.invert(px).getUTCFullYear());
+      return d && { x: x(d.x), dots: [[y(d.q50), P.ink]], title: `${name}, ${d.year}`, color: col,
+        rows: [["Form", `${round(d.q50)} (90%: ${round(d.q05)} to ${round(d.q95)})`], ["Smoothed, season mean", round(d.level)],
+          ["Matches", `${d.wins} won, ${d.n - d.wins} lost`]],
+        note: d.few ? `Fewer than ${L.min_matches} matches, so form is uncertain` : null };
     });
   }
 
@@ -554,9 +680,8 @@ export function createStory(d3, data, opts) {
     }
     const then = revSeries("cut_2022"), now = revSeries("smoothed");
     const late = t.duration() ? 1 : 0;
-    const fb = footnote(g, "Both curves: the same surface model, fitted settings and procedure but "
-      + "only the number of future matches differ.",
-       late * 3200);
+    const fb = footnote(g, "Both curves use the same model and fitted settings. The dashed one stops at the matches played by the "
+      + "end of 2022. Bands: middle 50% of the estimates.", late * 3200);
     const col = color("Carlos Alcaraz");
     const m = { l: 72, r: wide ? 24 : 12, t: fs * 5.6, b: fb + 30 };
     const x = d3.scaleUtc([parseDate("2020-01-01"), now.at(-1).x], [m.l, W - m.r]);
@@ -627,6 +752,14 @@ export function createStory(d3, data, opts) {
       bandNow.attr("d", area(now));
       lineNow.attr("d", line(now));
     }
+    hover(g, { x0: m.l, x1: W - m.r, y0: m.t, y1: H - m.b }, (px) => {
+      const v = x.invert(px), p = nearest(now, "x", v, 60 * 864e5);
+      if (!p) return null;
+      const q = nearest(then, "x", p.x, 864e5), val = (d) => `${round(d.mid)} (${round(d.lo)} to ${round(d.hi)})`;
+      return { x: x(p.x), dots: [[y(p.mid), col], ...(q ? [[y(q.mid), P.inkSecondary]] : [])],
+        title: `Alcaraz, ${monthYear(p.x)}`, color: col,
+        rows: [["Estimated today", val(p), col], ...(q ? [["Estimated at end of 2022", val(q)]] : [])], note: "Median and middle 50%" };
+    });
   }
 
   // ------------------------------------------------------------------- network
@@ -731,7 +864,8 @@ export function createStory(d3, data, opts) {
   })).filter((c) => c.p >= 0.02));
   function timeline(ph, t) {
     const g = views.timeline;
-    const m = { l: wide ? 150 : fs * 5.5, r: wide ? 20 : 8, t: 8, b: 44 };
+    const fb = phaseFoot(g, ph);
+    const m = { l: wide ? 150 : fs * 5.5, r: wide ? 20 : 8, t: fs * 2.2, b: 44 + fb };
     const names = dom.players.map((p) => p.name);
     const shortName = (n) => (wide ? n : n.split(" ").at(-1));
     const y = d3.scaleBand(names, [m.t, H - m.b]).paddingInner(0.18);
@@ -742,9 +876,18 @@ export function createStory(d3, data, opts) {
       g.append("g").attr("class", "cells").attr("clip-path", `url(#${clipId})`)
         .selectAll("rect").data(tlCells).join("rect")
         .attr("y", (d) => y(d.name)).attr("height", y.bandwidth())
-        .attr("fill", (d) => color(d.name)).attr("fill-opacity", (d) => d.p)
-        .append("title").text((d) => `${d.name}, ${d3.utcFormat("%b %Y")(d.d0)}: `
-          + `${Math.round(d.p * 100)}% chance of being the strongest`);
+        .attr("fill", (d) => color(d.name)).attr("fill-opacity", (d) => d.p);
+      // Colour strength legend, top right.
+      const lw = fs * (wide ? 8 : 6), lx = W - m.r - lw - fs * 2.7, k = g.append("g").attr("class", "legend");
+      const grad = k.append("defs").append("linearGradient").attr("id", `${clipId}-strength`);
+      grad.append("stop").attr("offset", 0).attr("stop-color", P.ink).attr("stop-opacity", 0);
+      grad.append("stop").attr("offset", 1).attr("stop-color", P.ink).attr("stop-opacity", 1);
+      k.append("rect").attr("x", lx).attr("y", fs * 0.35).attr("width", lw).attr("height", fs * 0.75).attr("rx", 2)
+        .attr("fill", `url(#${clipId}-strength)`).attr("stroke", P.inkMuted).attr("stroke-width", 0.7);
+      for (const [x0, anchor, str] of [[lx - fs * 0.4, "end", wide ? "Chance of being the strongest: 0%" : "Chance: 0%"], [lx + lw + fs * 0.4, "start", "100%"]]) {
+        k.append("text").attr("x", x0).attr("y", fs * 0.75).attr("text-anchor", anchor).attr("dominant-baseline", "central")
+          .attr("font-size", fs * 0.78).attr("fill", P.inkSecondary).text(str);
+      }
       g.append("g").attr("class", "names");
       g.append("g").attr("class", "x-axis").attr("transform", `translate(0,${H - m.b + 6})`);
     }
@@ -762,6 +905,16 @@ export function createStory(d3, data, opts) {
       .attr("font-weight", (n) => (ph.focus && on(n) ? 600 : 400));
     g.select(".x-axis").transition(t)
       .call(d3.axisBottom(x).ticks(wide ? 9 : 5).tickSizeOuter(0)).call(axisStyle);
+    hover(g, { x0: m.l, x1: W - m.r, y0: m.t, y1: H - m.b }, (px, py) => {
+      const pl = dom.players.find((p) => Math.abs(y(p.name) + y.bandwidth() / 2 - py) <= y.step() / 2);
+      const i = d3.bisectRight(tlDates, x.invert(px)) - 1;
+      if (!pl || i < 0) return null;
+      const chance = (p) => (p > 0 && p < 0.01 ? "<1%" : pct(p));
+      const lead = d3.greatest(dom.players, (p) => p.p[i]);
+      return { band: [y(pl.name), y.bandwidth()], title: `${pl.name}, ${monthYear(tlDates[i])}`, color: color(pl.name),
+        rows: [["Chance of being the strongest", chance(pl.p[i])],
+          ...(lead === pl ? [] : [[`Most likely: ${surname(lead.name)}`, chance(lead.p[i]), color(lead.name)]])] };
+    });
   }
 
   // --------------------------------------------------------------------- lines
@@ -836,6 +989,15 @@ export function createStory(d3, data, opts) {
       .attr("fill", (d) => (d.s === "Overall" && !d.ghost ? color(ph.player) : surfColor[d.s]))
       .text((d) => (d.s === "Overall" && !d.ghost ? ph.player.split(" ").at(-1) : d.s))
       .transition(t).attr("x", (d) => x(d.pts.at(-1).x) + 8).attr("y", (d) => endY.get(d.key));
+    hover(g, { x0: m.l, x1: W - m.r, y0: m.t, y1: H - m.b }, (px) => {
+      const v = x.invert(px);
+      const at = rows.map((r) => ({ ...r, p: nearest(r.pts, "x", v, 60 * 864e5) })).filter((r) => r.p);
+      if (!at.length) return null;
+      const tone = (r) => (r.s === "Overall" && !r.ghost ? color(ph.player) : surfColor[r.s]);
+      return { x: x(at[0].p.x), dots: at.map((r) => [y(r.p.mid), tone(r)]), title: `${ph.player}, ${monthYear(at[0].p.x)}`,
+        rows: d3.sort(at, (r) => -r.p.mid).map((r) => [r.s, `${round(r.p.mid)} (${round(r.p.lo)} to ${round(r.p.hi)})`, tone(r)]),
+        note: "Median and middle 50%" };
+    });
   }
 
   // ----------------------------------------------------------------- mountains
@@ -849,7 +1011,11 @@ export function createStory(d3, data, opts) {
     const focused = (n) => !ph.focus || ph.focus.includes(n);
     const calendar = ph.x === "year";
     const coordinate = (p) => calendar ? p.date : p.age;
-    const m = { l: 72, r: wide ? 100 : 30, t: 10 + fs * 2, b: 44 };   // top: room for the legend
+    const fb = phaseFoot(g, ph), top = inset(ph);
+    // The toggle zooms the age axis; without an overlay (video clips) there is no toggle and no zoom.
+    const young = Boolean(overlay) && ph.controls === "zoom" && choice("zoom") === "young";
+    const ages = young ? [16, 26] : [15, 41];
+    const m = { l: 72, r: wide ? 100 : 30, t: 10 + fs * 2, b: 44 + fb };   // top: room for the legend
     const single = ph.panels.length === 1;
     const lg = g.selectAll("g.legend").data([0]).join("g").attr("class", "legend");
     const entries = lg.selectAll("g.entry").data(players, (n) => n).join(
@@ -862,7 +1028,7 @@ export function createStory(d3, data, opts) {
     entries.select("text").attr("x", fs * 1.8).attr("dominant-baseline", "central")
       .attr("font-size", fs).attr("font-weight", 600).attr("fill", (n) => color(n))
       .text((n) => n.split(" ").at(-1));
-    let lx = m.l, ly = fs * 0.5;
+    let lx = m.l, ly = top + fs * 0.5;
     entries.each(function () {
       const entry = d3.select(this), width = fs * 2.8 + entry.select("text").node().getComputedTextLength();
       if (lx > m.l && lx + width > W - 8) { lx = m.l; ly += fs * 1.7; }
@@ -883,7 +1049,7 @@ export function createStory(d3, data, opts) {
     const panels = order.filter((s) => ph.panels.includes(s));
     const sx = (s, byYear = calendar) => {
       const b = box(s), range = [b.x0, b.x0 + pw];
-      return byYear ? d3.scaleUtc(careerDates, range) : d3.scaleLinear([15, 41], range);
+      return byYear ? d3.scaleUtc(careerDates, range) : d3.scaleLinear(ages, range);
     };
     const sy = (s) => { const b = box(s); return d3.scaleLinear(ratingY, [b.y0 + (single ? pht : pht - 18), b.y0]); };
     // Panel frames: grid, axes, titles.
@@ -909,7 +1075,7 @@ export function createStory(d3, data, opts) {
       for (const byYear of [true, false]) {
         const axis = byYear
           ? d3.axisBottom(sx(s, true)).ticks(wide ? 6 : 3).tickFormat(d3.utcFormat("%Y"))
-          : d3.axisBottom(sx(s, false)).tickValues([18, 24, 30, 36]);
+          : d3.axisBottom(sx(s, false)).tickValues(young ? [16, 18, 20, 22, 24, 26] : [18, 24, 30, 36]);
         p.select(byYear ? ".x-axis-year" : ".x-axis-age")
           .attr("transform", `translate(0,${y.range()[0] + 6})`)
           .call(axis.tickSizeOuter(0)).call(axisStyle)
@@ -937,6 +1103,13 @@ export function createStory(d3, data, opts) {
         q.append("circle").attr("class", "latest");
       }),
       (u) => u, (x) => x.transition(t).attr("opacity", 0).remove());
+    if (overlay && single) {     // the zoomed axis cuts the longer careers at its edge
+      const clip = g.selectAll("clipPath").data([0]).join("clipPath").attr("id", `${clipId}-career`);
+      clip.selectAll("rect").data([0]).join("rect").attr("x", m.l).attr("y", 0).attr("width", pw).attr("height", H);
+      series.selectAll(".band, .line").attr("clip-path", `url(#${clipId}-career)`);
+    }
+    // Last point on the axis: the end of the career, or of the zoomed range.
+    const endOf = (d) => (young ? d.pts.findLast((p) => p.age <= ages[1]) : d.pts.at(-1));
     series.transition(t).attr("opacity", (d) => focused(d.n) ? 1 : 0.5);
     series.select(".band").attr("fill", (d) => color(d.n))
       .attr("fill-opacity", (d) => focused(d.n) ? 0.15 : 0.05).transition(t)
@@ -951,8 +1124,8 @@ export function createStory(d3, data, opts) {
     // End labels: spread apart vertically (per panel) when curves finish close together.
     const endY = new Map();
     for (const s of panels) {
-      const ends = rows.filter((d) => d.s === s).map((d) => ({ key: d.key, y: sy(s)(d.pts.at(-1).mid),
-        x: sx(s)(coordinate(d.pts.at(-1))) })).sort((p, q) => p.y - q.y);
+      const ends = rows.filter((d) => d.s === s).map((d) => ({ key: d.key, y: sy(s)(endOf(d).mid),
+        x: sx(s)(coordinate(endOf(d))) })).sort((p, q) => p.y - q.y);
       // Only labels that start near the same x can collide.
       ends.forEach((e, i) => {
         for (const q of ends.slice(0, i)) if (Math.abs(q.x - e.x) < fs * 6) e.y = Math.max(e.y, q.y + fs * 1.15);
@@ -963,23 +1136,40 @@ export function createStory(d3, data, opts) {
     series.select(".end").attr("font-size", fs).attr("font-weight", 600).attr("fill", (d) => color(d.n))
       .attr("dominant-baseline", "central").text((d) => d.n.split(" ").at(-1))
       .transition(t).attr("opacity", single && wide ? 1 : 0)
-      .attr("x", (d) => sx(d.s)(coordinate(d.pts.at(-1))) + 8).attr("y", (d) => endY.get(d.key));
+      .attr("x", (d) => sx(d.s)(coordinate(endOf(d))) + 8).attr("y", (d) => endY.get(d.key));
+    if (overlay) series.select(".end").call(halo);
     g.selectAll("text.y-label").data([0]).join("text").attr("class", "y-label")
       .attr("transform", `translate(${wide ? 16 : 18},${H / 2}) rotate(-90)`).attr("text-anchor", "middle")
       .attr("font-size", fs * 0.85).attr("fill", P.inkSecondary)
-      .text("Rating points above the 10th–100th best players");
+      .text(overlay && !wide ? "Points above 10th–100th" : "Rating points above the 10th–100th best players");
     g.selectAll("text.x-label").data(["Year", "Age"]).join("text").attr("class", "x-label")
-      .attr("x", (m.l + W - m.r) / 2).attr("y", H - 4).attr("text-anchor", "middle")
+      .attr("x", (m.l + W - m.r) / 2).attr("y", H - fb - 4).attr("text-anchor", "middle")
       .attr("font-size", fs * 0.85).attr("fill", P.inkSecondary).text((d) => d)
       .transition(t).delay((d) => (d === "Year") === calendar ? t.duration() / 2 : 0)
       .duration(t.duration() / 2).attr("opacity", (d) => (d === "Year") === calendar ? 1 : 0);
+    if (!single) return;
+    hover(g, { x0: m.l, x1: W - m.r, y0: m.t, y1: H - m.b }, (px) => {
+      const s = panels[0], x = sx(s), y = sy(s), v = x.invert(px);
+      const at = rows.map((r) => ({ ...r, p: nearest(r.pts, calendar ? "date" : "age", v, calendar ? 60 * 864e5 : 0.17) }))
+        .filter((r) => r.p);
+      if (!at.length) return null;
+      return { x: px, dots: at.map((r) => [y(r.p.mid), color(r.n)]), title: calendar ? monthYear(v) : `Age ${v.toFixed(1)}`,
+        rows: d3.sort(at, (r) => -r.p.mid).map((r) => [surname(r.n), `${round(r.p.mid)} (${round(r.p.lo)} to ${round(r.p.hi)})`, color(r.n)]),
+        note: `${s === "Overall" ? "Overall" : `${s} court`}: median and middle 50%` };
+    });
   }
 
   // --------------------------------------------------------------------- peaks
   function peaks(ph, t) {
     const g = views.peaks;
     g.selectAll("*").remove();
-    const m = { l: wide ? 170 : fs * 4.6, r: wide ? 130 : fs * 6.5, t: 20, b: 50 };
+    const gaps = Object.fromEntries(data.extras.peak_gap.filter((d) => d.surface === "Overall").map((d) => [d.name, d]));
+    const plus = (n) => `${surname(n)} +${round(gaps[n].gap)}`;
+    const fb = footnote(g, "These peaks sit above the tops of the curves because each posterior draw reaches its maximum at a "
+      + "slightly different date, so the median of the maxima is higher than the maximum of the median curve. Overall, in points: "
+      + `${bigThree.map(plus).join(", ")}. Only ${pct(gaps["Rafael Nadal"].share_within_6m)} of Nadal's draws peak within six months of his curve's top.`,
+    t.duration() ? 900 : 0);
+    const m = { l: wide ? 170 : fs * 4.6, r: wide ? 130 : fs * 6.5, t: 20, b: 50 + fb };
     const rowsDef = [["Hard only", "Hard"], ["Clay only", "Clay"], ["Grass only", "Grass"],
       ["Calendar", wide ? "Overall (calendar)" : "Overall"]];
     const y = d3.scaleBand(rowsDef.map((r) => r[0]), [m.t, H - m.b]).padding(0.25);
@@ -990,7 +1180,7 @@ export function createStory(d3, data, opts) {
       .call(d3.axisBottom(x).ticks(wide ? 8 : 4).tickSizeOuter(0)).call(axisStyle);
     g.append("g").attr("transform", `translate(0,${m.t})`)
       .call(d3.axisTop(x).ticks(wide ? 8 : 4).tickSize(-(H - m.t - m.b))).call(gridStyle);
-    g.append("text").attr("x", (m.l + W - m.r) / 2).attr("y", H - 6).attr("text-anchor", "middle")
+    g.append("text").attr("x", (m.l + W - m.r) / 2).attr("y", H - fb - 6).attr("text-anchor", "middle")
       .attr("font-size", fs * 0.85).attr("fill", P.inkSecondary)
       .text("Peak rating, points above the 10th–100th best players");
     for (const [w, lab] of rowsDef) {
@@ -1022,8 +1212,8 @@ export function createStory(d3, data, opts) {
     g.selectAll("*").remove();
     const c = data.certainty, [na, nb] = c.pair;
     const late = t.duration() ? 1 : 0;
-    const fb = footnote(g, "Overall peak with the tour's surface mix, as on the previous slide"
-      + ` with ${c.draws} posterior draws.`, late * 1600);
+    const fb = footnote(g, "Overall peak with the tour's surface mix, as on the previous slide, "
+      + `in ${c.draws} posterior draws.`, late * 1600);
     const m = { l: wide ? 40 : 16, r: wide ? 40 : 16, t: fs * 6.2, b: fb + fs * 3.4 };
     const x = d3.scaleLinear(d3.extent(c.edges), [m.l, W - m.r]);
     const ymax = d3.max(c.counts.flat());
@@ -1064,17 +1254,49 @@ export function createStory(d3, data, opts) {
   }
 
   // ------------------------------------------------------------------- simplex
-  let simplexNode = null;
+  // `pool` switches between all focal players and the Big Three alone; the ratings are the same.
+  let simplexNode = null, simplexPool = null;
+  const fullName = Object.fromEntries(data.simplex.players.map((p) => [p.short, p.name]));
+  const dark = d3.lab(P.bg).l < 50;
+  function simplexSpec(pool) {
+    const S = data.simplex;
+    if (pool === "all") return S;
+    const X = data.extras;
+    return { ...S,
+      cells: S.cells.map((c, i) => ({ ...c, leader: X.simplex_cells[i].b3_leader, p: X.simplex_cells[i].b3_p })),
+      corners: S.corners.map((c) => {
+        const [who, p] = X.simplex_summary.corners.find((k) => k.surface === c.surface).big_three[0];
+        return { ...c, leader: fullName[who], p };
+      }),
+      // No Big Three figure is stored for the named mixes. Djokovic leads all three with over half of the
+      // draws among everyone, so he also leads among three; the labels then show the name only.
+      named: S.named.map((n) => ({ ...n, p: null })) };
+  }
   function simplexView(ph, t) {
-    const g = views.simplex;
-    if (!simplexNode) {
+    const g = views.simplex, pool = choice("pool"), top = inset(ph);
+    const fb = wide || H > 520 ? phaseFoot(g, ph) : 0;     // short phones: the triangle needs the room
+    const previous = simplexNode && simplexPool !== pool ? simplexNode : null;
+    if (!simplexNode || previous) {
       // Text scales with the stage so the triangle keeps most of the space on small screens.
       const base = (opts.simplexScale ?? textScale) * (wide ? 11.5 : Math.max(7.5, Math.min(10, Math.min(W, H) / 46)));
-      const spec = { ...data.simplex, width: W, height: H, base, font: opts.font,
+      const spec = { ...simplexSpec(pool), width: W, height: H - top - fb, base, font: opts.font,
         palette: P, frame: false, keyBelow: !wide, compact: !wide, landscape: opts.simplexLandscape,
         players: data.simplex.players.map((p) => ({ ...p, color: color(p.name) })) };
+      // The shared tints are made for a white page; on the dark theme the two faintest look the same.
+      if (dark) spec.tints = [0.24, 0.48, 0.74, 1];
+      if (overlay) spec.nativeTitles = false;
       simplexNode = simplex(d3, spec);
-      g.node().appendChild(simplexNode);
+      simplexPool = pool;
+      d3.select(simplexNode).attr("y", top);
+      if (previous) previous.replaceWith(simplexNode); else g.node().appendChild(simplexNode);
+      if (previous && t.duration()) {
+        const old = [...previous.querySelectorAll("polygon[data-leader]")].map((q) => q.getAttribute("fill"));
+        d3.select(simplexNode).selectAll("polygon[data-leader]").each(function (_, i) {
+          const fill = this.getAttribute("fill");
+          if (fill !== old[i]) d3.select(this).attr("fill", old[i]).transition("pool").duration(500).attr("fill", fill);
+        });
+      }
+      if (overlay) simplexHover(top, pool);
     }
     // The staged entrance runs only when arriving animated from another slide (not on load, resize or
     // a theme change) and not for readers who ask for reduced motion.
@@ -1085,6 +1307,32 @@ export function createStory(d3, data, opts) {
       .attr("opacity", function () {
         return !ph.highlight || ph.highlight.includes(this.dataset.leader) ? 1 : 0.18;
       });
+  }
+  // Cell tooltip: the mix, who leads and how firmly. Cells and data.extras.simplex_cells share their order.
+  function simplexHover(top, pool) {
+    const s = d3.select(simplexNode), X = data.extras, draws = X.simplex_summary.draws;
+    s.selectAll("#grid, #axes, #outline, #corners, #named, #key").style("pointer-events", "none");
+    const cells = s.selectAll("polygon[data-leader]").nodes();
+    const mark = s.append("polygon").attr("fill", "none").attr("stroke", P.ink).attr("stroke-width", 2).attr("opacity", 0)
+      .style("pointer-events", "none");
+    const move = (event) => {
+      const i = cells.indexOf(event.target);
+      if (i < 0) return;
+      const c = X.simplex_cells[i], big = pool === "big_three";
+      const same = (q) => ["hard", "clay", "grass"].every((k) => Math.abs(q[k] - c[k]) < 1e-6);
+      const tie = !big && X.simplex_summary.exact_ties.find(same);
+      const count = (p) => round(p * draws);
+      const rows = big ? [[surname(c.b3_leader), pct(c.b3_p), color(c.b3_leader)], ["The other two", pct(1 - c.b3_p)]]
+        : c.top3.map(([who, p]) => [who, pct(p), C[Object.keys(C).find((n) => n.endsWith(` ${who}`))]]);
+      const note = tie ? `Exact tie: ${count(tie.tied[0][1])} of ${draws} draws each`
+        : (big ? c.b3_near_flip : c.near_flip) ? `Near a flip: the lead is within the sampling noise of ${draws} draws` : null;
+      mark.attr("points", event.target.getAttribute("points")).attr("opacity", 1);
+      overlay.onHide = () => mark.attr("opacity", 0);
+      overlay.show({ title: `${pct(c.hard)} hard / ${pct(c.clay)} clay / ${pct(c.grass)} grass`, rows, note },
+        ...d3.pointer(event, svg.node()));
+    };
+    s.select("#cells").on("pointermove", move).on("pointerdown", move)
+      .on("pointerleave", (event) => { if (event.pointerType === "mouse") overlay.hide(); });
   }
   // Staged entrance (phase field `build`): the outline draws, then the cells
   // fill in three waves from the single-surface corners (hard, grass, clay, the order the surface
@@ -1134,6 +1382,67 @@ export function createStory(d3, data, opts) {
     s.selectAll("polygon[data-leader]").interrupt().attr("transform", null);
   }
 
+  // ----------------------------------------------------------------- longevity
+  // Peak and elite seasons per player: overall R of careers.csv, not the calendar-weighted R_w.
+  // Label positions are set by hand, [dx, dy, anchor] in font sizes, because several players nearly coincide.
+  const LONG_LABEL = { "Novak Djokovic": [0, -1.1, "middle"], "Roger Federer": [-0.8, -0.5, "end"], "Rafael Nadal": [-0.8, 0.9, "end"],
+    "Stefan Edberg": [-0.7, 0.9, "end"], "Boris Becker": [-0.7, -0.5, "end"], "Juan Martin del Potro": [0.8, -0.4, "start"],
+    "Andre Agassi": [0.8, 0.9, "start"], "Jim Courier": [-0.7, 0.4, "end"], "Lleyton Hewitt": [0.8, 0.4, "start"],
+    "Stan Wawrinka": [0, 1.1, "middle"], "Ivan Lendl": [0, -0.9, "middle"], "Pete Sampras": [0.8, -0.4, "start"] };
+  function longevity(ph, t) {
+    const g = views.longevity;
+    g.selectAll("*").remove();
+    const rows = data.extras.longevity, late = t.duration() ? 1 : 0;
+    const shift = d3.mean(rows, (d) => d.peak_q50 - d.calendar_peak);
+    const fb = footnote(g, `The ${rows.length} highest peaks since ${data.data.report_start}. Peaks here are overall strength R, about ${round(shift)} points `
+      + "above the calendar-weighted ones on the Peaks slide. Elite season: average rating above a level that five active players "
+      + `exceed on average. † career began before ${data.data.report_start}, ‡ still active; both have uncounted seasons. Faint lines: 90% intervals.`, late * 1200);
+    const m = { l: 72, r: wide ? 50 : 22, t: fs * 1.6, b: fb + fs * 3.2 };
+    const x = d3.scaleLinear([0, 21.5], [m.l, W - m.r]);
+    const y = d3.scaleLinear([d3.min(rows, (d) => d.peak_q05) - 5, d3.max(rows, (d) => d.peak_q95) + 5], [H - m.b, m.t]).nice();
+    g.append("g").attr("transform", `translate(${m.l},0)`)
+      .call(d3.axisLeft(y).ticks(6).tickSize(-(W - m.l - m.r))).call(gridStyle);
+    g.append("g").attr("transform", `translate(0,${H - m.b + 6})`)
+      .call(d3.axisBottom(x).tickValues([0, 5, 10, 15, 20]).tickSizeOuter(0)).call(axisStyle);
+    g.append("g").attr("transform", `translate(${m.l - 6},0)`)
+      .call(d3.axisLeft(y).ticks(6).tickSize(0)).call(axisStyle).select(".domain").remove();
+    g.append("text").attr("x", (m.l + W - m.r) / 2).attr("y", H - m.b + 6 + fs * 2.4).attr("text-anchor", "middle")
+      .attr("font-size", fs * 0.85).attr("fill", P.inkSecondary).text("Elite seasons (posterior median)");
+    g.append("text").attr("transform", `translate(${wide ? 16 : 18},${(m.t + H - m.b) / 2}) rotate(-90)`)
+      .attr("text-anchor", "middle").attr("font-size", fs * 0.85).attr("fill", P.inkSecondary)
+      .text(wide ? "Peak rating, points above the 10th–100th best players" : "Peak, points above 10th–100th");
+    const bars = g.append("g"), dots = g.append("g"), labels = g.append("g");
+    rows.forEach((d, i) => {
+      const known = Boolean(C[d.name]), col = color(d.name), px = x(d.elite_seasons_q50), py = y(d.peak_q50);
+      const k = bars.append("g").attr("stroke", col).attr("stroke-width", 1.3).attr("stroke-opacity", known ? 0.4 : 0.2);
+      k.append("line").attr("x1", px).attr("x2", px).attr("y1", y(d.peak_q05)).attr("y2", y(d.peak_q95));
+      k.append("line").attr("x1", x(d.elite_seasons_q05)).attr("x2", x(d.elite_seasons_q95)).attr("y1", py).attr("y2", py);
+      const dot = dots.append("circle").attr("cx", px).attr("cy", py).attr("r", known ? 6.5 : 5).attr("fill", col)
+        .attr("stroke", P.bg).attr("stroke-width", 1.5);
+      const [dx, dy, anchor] = LONG_LABEL[d.name] ?? [0.8, -0.4, "start"];
+      const lab = labels.append("text").attr("x", px + dx * fs).attr("y", py + dy * fs).attr("text-anchor", anchor)
+        .attr("dominant-baseline", "central").attr("font-size", fs * (known ? 1 : 0.85)).attr("font-weight", known ? 700 : 500)
+        .attr("fill", col).call(halo).text(`${surname(d.name)}${d.mark}`);
+      if (late) {
+        for (const [q, extra] of [[k, 300], [dot, 0], [lab, 200]]) {
+          q.attr("opacity", 0).transition().delay(i * 60 + extra).duration(400).attr("opacity", 1);
+        }
+      }
+    });
+    hover(g, { x0: m.l, x1: W - m.r, y0: m.t, y1: H - m.b }, (px, py) => {
+      const dist = (d) => Math.hypot(x(d.elite_seasons_q50) - px, y(d.peak_q50) - py);
+      const d = d3.least(rows, dist);
+      if (dist(d) > fs * 3) return null;
+      return { x: x(d.elite_seasons_q50), line: false, dots: [[y(d.peak_q50), color(d.name)]], title: d.name, color: color(d.name),
+        rows: [["Peak", `${round(d.peak_q50)} (90%: ${round(d.peak_q05)} to ${round(d.peak_q95)})`],
+          ["Elite seasons", `${round(d.elite_seasons_q50)} (90%: ${round(d.elite_seasons_q05)} to ${round(d.elite_seasons_q95)})`],
+          ["Time at elite level", `${d.elite_playtime_q50.toFixed(1)} years`],
+          ["Spread of surface peaks", `${round(d.specialisation)} pts`]],
+        note: d.mark.includes("†") ? `Seasons before ${data.data.report_start} are not counted`
+          : d.mark.includes("‡") ? "Still active, so the count can grow" : null };
+    });
+  }
+
   // -------------------------------------------------------------------- slams
   // Least likely Grand Slam champions by pre-tournament title probability (log scale).
   const slamShort = { "Australian Open": "AO", "Roland Garros": "RG", "Wimbledon": "Wimbledon",
@@ -1147,61 +1456,160 @@ export function createStory(d3, data, opts) {
     if (!S) {
       g.append("text").attr("x", W / 2).attr("y", H / 2).attr("text-anchor", "middle")
         .attr("font-size", fs * 1.3).attr("font-weight", 700).attr("fill", P.accent)
-        .text("TODO: title probabilities not computed yet");
+        .text("Title probabilities are not computed for this run");
       return;
     }
     const late = t.duration() ? 1 : 0;
-    const fb = footnote(g, `Pre-tournament title probability: simulated tournaments from the draw as it stood `
-      + "when play began (rebuilt from the played matches), with strengths from matches before each Slam "
-      + "and settings fitted only on earlier seasons. "
-      + "This is the chance of winning from the start, not of the exact path taken, which would be an interesting but different quantity depending on the draws.",
+    const row = (champion, year) => S.rows.find((d) => d.champion === champion && d.year === year);
+    const rel = (d) => `${d.opponents_rel < 0 ? "−" : "+"}${Math.abs(round(d.opponents_rel))}`;
+    const easy = row("Thomas Johansson", 2002), hard = [row("Michael Stich", 1991), row("Stan Wawrinka", 2014)];
+    const fb = footnote(g, "Chance of winning the title from the start of play, over all possible paths through the draw. Strengths use matches "
+      + "before each Slam and settings fitted on earlier seasons; the draw is rebuilt from the matches played. The path a champion got also varied: "
+      + `Johansson's opponents averaged ${rel(easy)} points against the field, Stich's ${rel(hard[0])} and Wawrinka's in Melbourne ${rel(hard[1])}.`,
     late * 900);
     const rows = S.rows.slice(0, wide ? S.rows.length : 10);
     const lab = (d) => (wide ? `${d.champion}, ${d.slam} ${d.year}`
       : `${d.champion.split(" ").at(-1)}, ${slamShort[d.slam] ?? d.slam} ${String(d.year).slice(2)}`);
-    const m = { l: wide ? W * 0.3 : W * 0.44, r: wide ? 70 : 18, t: fs * 4.6, b: fb + fs * 2.6 };
-    const lo = d3.min(S.all, (d) => d.p_title) / 1.4;
+    const m = { l: wide ? W * 0.3 : W * 0.4, r: wide ? 70 : 18, t: fs * 3.4, b: fb + fs * 4 };
+    const lo = d3.min(S.all, (d) => d.p_title) / (wide ? 1.4 : 3);
     const x = d3.scaleLog([lo, 1], [m.l, W - m.r]);
     const y = d3.scaleBand(rows.map((d) => lab(d)), [m.t + fs * 2.2, H - m.b]).padding(0.3);
     const ticks = [0.0001, 0.0003, 0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1].filter((v) => v >= lo);
+    const shown = wide ? ticks : [0.0001, 0.001, 0.01, 0.1, 1];
     g.append("g").attr("transform", `translate(0,${H - m.b + 6})`)
-      .call(d3.axisBottom(x).tickValues(wide ? ticks : ticks.filter((_, i) => i % 2 === 0))
-        .tickFormat(fmtP).tickSizeOuter(0)).call(axisStyle);
+      .call(d3.axisBottom(x).tickValues(shown).tickFormat((p) => (p === 1 ? "100%" : `${+(p * 100).toFixed(2)}%`)).tickSizeOuter(0)).call(axisStyle);
     g.append("g").attr("transform", `translate(0,${m.t})`)
-      .call(d3.axisTop(x).tickValues(ticks).tickSize(-(H - m.t - m.b))).call(gridStyle);
-    g.append("text").attr("x", (m.l + W - m.r) / 2).attr("y", H - m.b + 6 + fs * 2.3)
+      .call(d3.axisTop(x).tickValues(shown).tickSize(-(H - m.t - m.b))).call(gridStyle);
+    g.append("text").attr("x", wide ? (m.l + W - m.r) / 2 : W / 2).attr("y", H - m.b + 6 + fs * 2.4)
       .attr("text-anchor", "middle").attr("font-size", fs * 0.85).attr("fill", P.inkSecondary)
       .text("Pre-tournament title probability (log scale)");
     // Strip: every champion, so the least likely ones sit against the whole range.
     const strip = g.append("g");
-    const sy = m.t + fs * 0.6, bottom = new Set(rows.map((d) => d.p_title));
+    const sy = m.t + fs * 0.6, bottom = new Set(rows.map((d) => d.p_title)), xm = x(S.median);
     strip.append("text").attr("x", m.l - 12).attr("y", sy).attr("text-anchor", "end")
       .attr("dominant-baseline", "central").attr("font-size", fs * 0.9).attr("fill", P.inkSecondary)
       .text(wide ? `All ${S.n_slams} champions, ${S.first_year}–${S.last_year}` : `All ${S.n_slams} champions`);
+    // The median runs down through the rows: every stem starts from it.
+    strip.append("line").attr("x1", xm).attr("x2", xm).attr("y1", sy - fs * 1.1).attr("y2", H - m.b)
+      .attr("stroke", P.ink).attr("stroke-width", 1.3).attr("stroke-dasharray", "4 4");
     const jit = gauss(11);
     for (const d of S.all) {
       strip.append("circle").attr("cx", x(d.p_title)).attr("cy", sy + jit() * fs * 0.25).attr("r", 3)
         .attr("fill", bottom.has(d.p_title) ? P.accent : P.inkMuted).attr("fill-opacity", 0.55);
     }
-    strip.append("line").attr("x1", x(S.median)).attr("x2", x(S.median)).attr("y1", sy - fs * 0.9)
-      .attr("y2", sy + fs * 0.9).attr("stroke", P.ink).attr("stroke-width", 1.5);
-    strip.append("text").attr("x", x(S.median) - 5).attr("text-anchor", "end").attr("y", sy - fs * 1.05)
-      .attr("font-size", fs * 0.75)
-      .attr("fill", P.inkSecondary).text(`median ${fmtP(S.median)}`);
+    strip.append("text").attr("x", xm - 6).attr("text-anchor", "end").attr("y", sy - fs * 0.95)
+      .attr("font-size", fs * 0.8).attr("font-weight", 600).attr("fill", P.ink).text(`median ${fmtP(S.median)}`);
+    // Top of the range. The payload names only the maximum (Nadal); Federer at the 2007 Australian Open is
+    // 0.7645 in champions.csv of the same run, against 0.7651.
+    const xt = x(S.max_champion.p_title);
+    strip.append("text").attr("x", W - 2).attr("y", sy - fs * 2.4).attr("text-anchor", "end")
+      .attr("font-size", fs * 0.8).attr("fill", P.inkSecondary).text("Nadal RG 10 / Federer AO 07: about 76.5% each");
+    strip.append("line").attr("x1", xt).attr("x2", xt).attr("y1", sy - fs * 2.1).attr("y2", sy - fs * 0.7)
+      .attr("stroke", P.inkMuted).attr("stroke-width", 1);
     rows.forEach((d, i) => {
       const cy = y(lab(d)) + y.bandwidth() / 2;
       const k = g.append("g").attr("opacity", 0);
       k.append("text").attr("x", m.l - 12).attr("y", cy).attr("text-anchor", "end")
         .attr("dominant-baseline", "central").attr("font-size", fs * (wide ? 0.95 : 0.82))
         .attr("font-weight", i === 0 ? 700 : 500).attr("fill", P.ink).text(lab(d));
-      k.append("line").attr("x1", m.l).attr("x2", x(d.p_title)).attr("y1", cy)
+      const stem = k.append("line").attr("x1", xm).attr("x2", x(d.p_title)).attr("y1", cy)
         .attr("y2", cy).attr("stroke", P.accent).attr("stroke-opacity", 0.45).attr("stroke-width", 2);
+      if (late) stem.attr("x2", xm).transition().delay(200 + i * 70).duration(700).ease(d3.easeCubicOut).attr("x2", x(d.p_title));
       k.append("circle").attr("cx", x(d.p_title)).attr("cy", cy).attr("r", i === 0 ? 7 : 5.5).attr("fill", P.accent);
-      k.append("text").attr("x", x(d.p_title) + 10).attr("y", cy)
+      // The value sits left of the dot, away from the stem; next to the median line when there is no room.
+      const val = k.append("text").attr("x", x(d.p_title) - 11).attr("y", cy).attr("text-anchor", "end")
         .attr("dominant-baseline", "central").attr("font-size", fs * (i === 0 ? 0.95 : 0.82))
         .attr("font-weight", i === 0 ? 700 : 400).attr("fill", i === 0 ? P.accent : P.inkSecondary)
         .text(fmtP(d.p_title));
+      if (x(d.p_title) - 11 - val.node().getComputedTextLength() < m.l - 6) {
+        val.attr("x", x(d.p_title) + 11).attr("text-anchor", "start").attr("y", cy - fs * 0.75);
+      }
       k.transition(t).delay(i * 70).attr("opacity", 1);
+    });
+    hover(g, { x0: 0, x1: W, y0: m.t + fs * 2.2, y1: H - m.b }, (px, py) => {
+      const d = rows.find((r) => Math.abs(y(lab(r)) + y.bandwidth() / 2 - py) <= y.step() / 2);
+      return d && { at: [px, y(lab(d)) + y.bandwidth() / 2], band: [y(lab(d)), y.bandwidth()],
+        title: `${d.champion}, ${d.slam} ${d.year}`, color: P.accent,
+        rows: [["Chance before the start", fmtP(d.p_title)], ["Rank among entrants", `${d.favourite_rank} of 128`],
+          ["Favourite", `${d.favourite} (${fmtP(d.p_favourite)})`], ["Chance on the actual path", fmtP(d.p_path)],
+          ["Opponents beaten vs. field", `${rel(d)} pts`]] };
+    });
+  }
+
+  // ------------------------------------------------------------ counterfactual
+  // Expected titles with players removed, against the model's own baseline (never against titles won).
+  const SLAMS = ["Australian Open", "Roland Garros", "Wimbledon", "US Open"];
+  function counterfactual(ph, t) {
+    const g = views.counterfactual;
+    g.selectAll("*").remove();
+    const F = data.counterfactual, sc = choice("counterfactual"), rows = F.scenarios[sc], late = t.duration() ? 1 : 0;
+    const signed = (v) => `${v < 0 ? "−" : "+"}${Math.abs(v).toFixed(2)}`;
+    const range = sc === "no_big_three" ? F.title_range : null;
+    const fb = footnote(g, `Compare each result with the model's baseline: it expects ${F.baseline_big_three_expected} Big Three titles in these ${F.slams.n} Slams, `
+      + `and they won ${F.actual_big_three}. Strengths and draws stay frozen, so nobody improves, changes schedule or gets a different seeding. `
+      + `${F.simulations_per_slam.toLocaleString("en-US")} simulations per Slam.`
+      + (range ? ` Thin bars: Murray's 5–95% range, ${range.baseline[0]}–${range.baseline[2]} titles at baseline and `
+        + `${range.no_big_three[0]}–${range.no_big_three[2]} without the Big Three.` : ""), late * 1200);
+    const removed = sc === "no_big_three" ? "the Big Three" : CONTROLS.counterfactual.options.find((o) => o[0] === sc)[1].replace("No ", "");
+    const m = { l: wide ? 190 : fs * 6.6, r: wide ? 80 : fs * 4.4, t: inset(ph) + fs * (wide ? 2.6 : 2.4), b: fb + fs * 3.2 };
+    const hi = Math.max(d3.max(rows, (d) => d.cf), range ? range.no_big_three[2] : 0);
+    const x = d3.scaleLinear([0, hi * 1.03], [m.l, W - m.r]);
+    const y = d3.scaleBand(rows.map((d) => d.name), [m.t, H - m.b]).padding(0.25);
+    g.append("g").attr("transform", `translate(0,${m.t})`)
+      .call(d3.axisTop(x).ticks(wide ? 9 : 5).tickSize(-(H - m.t - m.b))).call(gridStyle);
+    g.append("g").attr("transform", `translate(0,${H - m.b + 6})`)
+      .call(d3.axisBottom(x).ticks(wide ? 9 : 5).tickSizeOuter(0)).call(axisStyle);
+    g.append("text").attr("x", (m.l + W - m.r) / 2).attr("y", H - m.b + 6 + fs * 2.4).attr("text-anchor", "middle")
+      .attr("font-size", fs * 0.85).attr("fill", P.inkSecondary).text(`Expected titles, ${F.slams.first} to ${F.slams.last}`);
+    // Key.
+    const ky = inset(ph) + fs * 0.8;
+    let kx = wide ? m.l : 0;
+    for (const [label, filled] of [["Baseline", false], [CONTROLS.counterfactual.options.find((o) => o[0] === sc)[1], true]]) {
+      g.append("circle").attr("cx", kx + 6).attr("cy", ky).attr("r", 5.5).attr("fill", filled ? P.accent : P.bg)
+        .attr("stroke", filled ? P.accent : P.inkSecondary).attr("stroke-width", 2);
+      const s = g.append("text").attr("x", kx + 18).attr("y", ky).attr("dominant-baseline", "central").attr("font-size", fs * 0.9)
+        .attr("font-weight", 600).attr("fill", P.ink).text(label);
+      kx += 18 + s.node().getComputedTextLength() + fs * 1.4;
+    }
+    const marks = g.append("g");
+    rows.forEach((d, i) => {
+      const cy = y(d.name) + y.bandwidth() / 2, col = C[d.name] ?? P.accent, first = i === 0;
+      const k = marks.append("g");
+      k.append("text").attr("x", m.l - 14).attr("y", cy).attr("text-anchor", "end").attr("dominant-baseline", "central")
+        .attr("font-size", fs * (wide ? 1 : 0.88)).attr("font-weight", first ? 700 : 500).attr("fill", P.ink)
+        .text(wide ? d.name : surname(d.name));
+      if (range?.name === d.name) {
+        for (const [q, dy, c] of [[range.baseline, -1, P.inkSecondary], [range.no_big_three, 1, col]]) {
+          const ry = cy + dy * Math.min(y.bandwidth() * 0.42, 11);
+          k.append("line").attr("x1", x(q[0])).attr("x2", x(q[2])).attr("y1", ry).attr("y2", ry).attr("stroke", c)
+            .attr("stroke-width", 1.4).attr("stroke-opacity", 0.75);
+        }
+      }
+      const bar = k.append("line").attr("x1", x(d.baseline)).attr("x2", x(d.cf)).attr("y1", cy).attr("y2", cy)
+        .attr("stroke", col).attr("stroke-width", 3).attr("stroke-opacity", 0.5);
+      const dot = k.append("circle").attr("cx", x(d.cf)).attr("cy", cy).attr("r", first ? 7.5 : 6).attr("fill", col);
+      k.append("circle").attr("cx", x(d.baseline)).attr("cy", cy).attr("r", 5.5).attr("fill", P.bg)
+        .attr("stroke", P.inkSecondary).attr("stroke-width", 2);
+      const lab = k.append("text").attr("x", x(d.cf) + 13).attr("y", cy).attr("dominant-baseline", "central")
+        .attr("font-size", fs * (first ? 1 : 0.88)).attr("font-weight", first ? 700 : 600).attr("fill", first ? col : P.inkSecondary)
+        .call(halo).text(signed(d.delta));
+      if (late) {
+        bar.attr("x2", x(d.baseline)).transition().delay(250 + i * 50).duration(800).ease(d3.easeCubicOut).attr("x2", x(d.cf));
+        dot.attr("cx", x(d.baseline)).transition().delay(250 + i * 50).duration(800).ease(d3.easeCubicOut).attr("cx", x(d.cf));
+        lab.attr("opacity", 0).transition().delay(900 + i * 50).duration(300).attr("opacity", 1);
+      }
+    });
+    hover(g, { x0: 0, x1: W, y0: m.t, y1: H - m.b }, (px, py) => {
+      const d = rows.find((r) => Math.abs(y(r.name) + y.bandwidth() / 2 - py) <= y.step() / 2);
+      if (!d) return null;
+      const q = range?.name === d.name ? range : null;
+      const cy = y(d.name) + y.bandwidth() / 2;
+      return { x: x(d.cf), at: [px, cy], band: [y(d.name), y.bandwidth()], title: d.name, color: C[d.name] ?? P.accent,
+        rows: [["Baseline", d.baseline.toFixed(2) + (q ? ` (5–95%: ${q.baseline[0]}–${q.baseline[2]})` : "")],
+          [`Without ${removed}`, d.cf.toFixed(2) + (q ? ` (5–95%: ${q.no_big_three[0]}–${q.no_big_three[2]})` : "")],
+          ["Change", signed(d.delta)],
+          ...(d.by_slam ? SLAMS.filter((s) => s in d.by_slam).map((s) => [`· ${s}`, signed(d.by_slam[s])]) : [])],
+        note: d.by_slam ? null : "No split by Slam stored for this player" };
     });
   }
 
@@ -1213,11 +1621,10 @@ export function createStory(d3, data, opts) {
     const V = data.validation;
     const late = (i) => (t.duration() ? 200 + i * 180 : 0);
     const fb = footnote(g, "The surface model also missed two checks planned before it was adopted: its "
-      + "calibration on 2015–2022 matches (by 0.004) and an exact-sampler comparison on hard courts. "
-      + "The newest estimates (Sinner, Alcaraz) have no later matches to learn from yet.", late(4));
+      + "calibration on 2015–2022 matches (by 0.004) and an exact-sampler comparison on hard courts.", late(4));
     const models = [
-      { lab: "Tuned Elo benchmark", sub: "updates after every match", v: V.elo.log_loss, col: P.inkMuted },
-      { lab: "One-strength model", sub: "Doesn't take into account surface differences",
+      { lab: "Tuned Elo benchmark", sub: "Updates after every match", v: V.elo.log_loss, col: P.inkMuted },
+      { lab: "One-strength model", sub: "Ignores surface differences",
         v: V.m2.log_loss, col: P.ink },
       { lab: "Surface model (this story)", sub: "Accounts for surface differences",
         v: V.m2s.log_loss, col: P.accent },
@@ -1229,7 +1636,7 @@ export function createStory(d3, data, opts) {
     const b1 = g.append("g").attr("opacity", 0);
     head(b1, 0, fs * 1.1, `Forecast error on ${V.n.toLocaleString("en-US")} matches, 2023–2025`);
     b1.append("text").attr("x", 0).attr("y", fs * 2.4).attr("font-size", fs * 0.82).attr("fill", P.inkSecondary)
-      .text("Log loss; lower is better. Each forecast uses only earlier matches.");
+      .text("Log loss (lower is better). Each forecast uses earlier matches only.");
     const lx = wide ? W * 0.36 : W * 0.5;
     const x = d3.scaleLinear([0.62, 0.63], [lx, W - (wide ? 90 : 46)]);
     const y = d3.scaleBand(models.map((d) => d.lab), [fs * 3.4, top]).padding(0.25);
@@ -1255,22 +1662,22 @@ export function createStory(d3, data, opts) {
     const pc = (v) => `${Math.round(v * 100)}%`;
     const cards = [
       { big: `${V.m2.slope.toFixed(2)} · ${V.m2s.slope.toFixed(2)}`, head: "Too confident",
-        body: `Calibration slope; 1 is ideal, below 1 means the probabilities are too extreme. One-strength `
-          + `model ${V.m2.slope.toFixed(2)} in its pre-registered test, short of the planned ${V.m2.slope_range[0]}; `
-          + `surface model ${V.m2s.slope.toFixed(2)}. Elo: ${V.elo.slope.toFixed(2)}.`,
+        body: `Calibration slope: 1 is ideal, and below 1 the probabilities are too extreme. The one-strength model `
+          + `scored ${V.m2.slope.toFixed(2)} in its pre-registered test, short of the planned ${V.m2.slope_range[0]}, and the `
+          + `surface model ${V.m2s.slope.toFixed(2)}. Elo scored ${V.elo.slope.toFixed(2)}.`,
         short: `Calibration slope (1 is ideal): ${V.m2.slope.toFixed(2)} pre-registered, short of the planned `
           + `${V.m2.slope_range[0]}; surface model ${V.m2s.slope.toFixed(2)}.` },
       { big: `${pc(V.coverage.cover_80)} / 80%`, head: "Intervals too narrow",
         body: `In simulated careers with known strengths, the surface model's 80% intervals contained the `
-          + `true strength ${pc(V.coverage.cover_80)} of the time (95% intervals: ${pc(V.coverage.cover_95)}), `
-          + "and peaks came out somewhat low.",
+          + `true strength ${pc(V.coverage.cover_80)} of the time (95% intervals: ${pc(V.coverage.cover_95)}). `
+          + "Estimated peaks came out somewhat low.",
         short: `Simulated careers: 80% intervals held the truth ${pc(V.coverage.cover_80)} of the time; `
           + "peaks came out low." },
     ];
     const gap = fs, y0 = top + fs * 3.4, ch = Math.min(H - fb - y0, wide ? fs * 10 : Infinity);
     cards.forEach((c, i) => {
       const cw = wide ? (W - gap) / 2 : W, x0 = wide ? i * (cw + gap) : 0;
-      const hh = wide ? ch : (ch - gap) / 2, yy = wide ? y0 : y0 + i * (hh + gap);
+      const hh = wide ? ch : Math.min((ch - gap) / 2, fs * 10), yy = wide ? y0 : y0 + i * (hh + gap);
       const k = g.append("g").attr("opacity", 0);
       k.append("rect").attr("x", x0).attr("y", yy).attr("width", cw).attr("height", hh).attr("rx", 12)
         .attr("fill", P.paper).attr("stroke", P.grid);
@@ -1281,7 +1688,7 @@ export function createStory(d3, data, opts) {
         .attr("font-weight", 600).attr("fill", P.ink).text(c.head);
       const body = k.append("text").attr("x", x0 + pad).attr("y", yy + pad + big * 0.8 + fs * 3)
         .attr("font-size", fs * (wide ? 0.92 : 0.8)).attr("fill", P.inkSecondary);
-      wrap(body, wide ? c.body : c.short, cw - 2 * pad, fs * (wide ? 1.35 : 1.15));
+      wrap(body, wide || hh >= fs * 9 ? c.body : c.short, cw - 2 * pad, fs * (wide ? 1.35 : 1.15));
       k.transition().delay(late(i + 1)).duration(400).attr("opacity", 1);
     });
   }
@@ -1295,25 +1702,22 @@ export function createStory(d3, data, opts) {
       { head: "What it sees", col: P.ink, items: [
         ["Who beat whom", "on which surface, and whether the match was best of three or five."],
         ["Strength that drifts", "each player's path, inferred from a linked network of matches."],
-        ["A shared aging pattern", "and how uncertain each estimate is."]] },
+        ["A shared aging pattern", "learned from all careers, with the uncertainty of each estimate."]] },
       { head: "What it misses", col: P.accent, items: [
-        ["The score", "6–0 6–0 and 7–6 7–6 count the same: only who won enters. How much a win says "
-          + "depends on how surprising it was.", "only who won enters, not the score"],
+        ["The score", "6–0 6–0 and 7–6 7–6 count the same. How much a win says depends on how surprising it was.", "only who won enters, not the score"],
         ["Why strength changed", "injuries, fatigue, coaching or motivation. Our attempt to estimate "
-          + "injury effects gave no reliable corrections.", "injuries, fatigue or coaching are not separated"],
+          + "injury effects gave no reliable corrections.", "injuries and coaching are not separated"],
         ["Who chose to play", "only tour-level main draws are used; withdrawals, part seasons, "
           + "Challengers and qualifying are outside the data.", "only tour-level main draws are used"],
         ["The absolute level of each era", "results link players who met, directly or through shared "
-          + "opponents. They cannot show alone whether the whole tour got stronger.",
+          + "opponents. Alone, they cannot show whether the whole tour got stronger.",
           "whether the whole tour got stronger"]] },
       { head: "Possible next steps", col: P.inkSecondary, items: [
-        ["Richer match evidence", "sets and games, not just wins."],
+        ["Richer match evidence", "sets and games."],
         ["Short-term context", "documented injuries, rest, match length, withdrawals."],
         ["Wider coverage", "Challenger and qualifying matches; verified historical draws."],
-        ["Stronger checks", "cross-validated calibration, selection sensitivity, explicit cross-era "
-          + "scenarios."]] },
+        ["Stronger checks", "cross-validated calibration and sensitivity to which players and matches enter."]] },
     ];
-    const fb = 0;
     let bottom = 0;
     if (wide) {
       const gap = fs * 1.6, cw = (W - 2 * gap) / 3;
@@ -1343,7 +1747,13 @@ export function createStory(d3, data, opts) {
           .attr("fill", c.col).text(c.head);
         y += fs * 1.45;
         if (c.items[0][2]) {
-          for (const [lead, , short] of c.items) {
+          for (const [lead, rest, short] of c.items) {
+            if (H > 520) {      // tall phones have room for the full text
+              k.append("text").attr("x", 0).attr("y", y).attr("font-size", fs * 0.9).attr("font-weight", 700).attr("fill", P.ink).text(lead);
+              const full = k.append("text").attr("x", 0).attr("y", y + fs * 1.2).attr("font-size", fs * 0.86).attr("fill", P.inkSecondary);
+              y += fs * 1.2 + wrap(full, rest, W, fs * 1.15) * fs * 1.15 + fs * 0.35;
+              continue;
+            }
             const t2 = k.append("text").attr("x", 0).attr("y", y).attr("font-size", fs * 0.86).attr("fill", P.ink);
             t2.append("tspan").attr("font-weight", 700).text(`${lead}: `);
             t2.append("tspan").attr("fill", P.inkSecondary).text(short);
@@ -1358,10 +1768,16 @@ export function createStory(d3, data, opts) {
         k.transition().delay(late(i)).duration(400).attr("opacity", 1);
       });
     }
-    const take = g.append("text").attr("x", 0).attr("y", Math.min(bottom + fs * 1.6, H - fb - fs * 3))
-      .attr("font-size", fs * (wide ? 1.15 : 0.9)).attr("font-weight", 600).attr("fill", P.ink).attr("opacity", 0);
-    wrap(take, "The model estimates what a player's results imply about competitive strength. "
-      + " but it cannot recover everything that produced those results, like for instance injuries (which one could argue are part of the player's overall strength).", W, fs * 1.45);
+    const take = g.append("text").attr("x", 0).attr("y", 0)
+      .attr("font-size", fs * (wide ? 1 : 0.86)).attr("font-weight", 500).attr("fill", P.ink).attr("opacity", 0);
+    const era = (m) => data.extras.crossera.find((r) => r.matchup === m);
+    const fd = era("Roger Federer 2006 vs Novak Djokovic 2015"), sf = era("Pete Sampras 1997 vs Roger Federer 2006");
+    const lines = wrap(take, `Cross-era answers depend on how the tour's overall level changed. Federer 2006 beats Djokovic 2015 in ${pct(fd.p_win_a)} of matches if each is `
+      + `measured against his own field, and in ${pct(fd.p_win_b)} if the tour's level stayed constant. Sampras 1997 against Federer 2006 is `
+      + `less sensitive: Sampras reaches 50% only if the field got weaker by about ${Math.abs(round(sf.reversal_delta))} points per decade.`, W, fs * (wide ? 1.45 : 1.2));
+    const end = bottom + fs * 1.2 + (lines - 1) * fs * (wide ? 1.45 : 1.2);
+    take.attr("y", bottom + fs * 1.2);
+    fit(g, end + fs * 0.4, H);
     take.transition().delay(late(3)).duration(400).attr("opacity", 1);
   }
 
@@ -1378,8 +1794,8 @@ export function createStory(d3, data, opts) {
         ["archival mirror", "https://github.com/Aneeshers/tennis-sackmann-archive"], ["."]]],
       ["Prior work", [["Leonelli (2026), How exceptional was the Big Three era? Extremes and persistence in "
         + "men's professional tennis. "], ["arXiv:2608.27362", "https://arxiv.org/abs/2608.27362"]]],
-      ["Methods", [["Dynamic Bradley–Terry model; Bayesian state-space filtering and smoothing."]]],
-      ["Licence", [["The match data is licensed CC BY-NC-SA 4.0: attribution, non-commercial use only."]]],
+      ["Methods", [["Dynamic Bradley–Terry model with Bayesian state-space filtering and smoothing."]]],
+      ["Licence", [["The match data is licensed CC BY-NC-SA 4.0, which asks for attribution and allows non-commercial use only."]]],
     ];
     const labW = wide ? Math.min(W * 0.2, fs * 11) : 0;
     const size = fs * (wide ? 1.12 : 0.86), lh = size * 1.4;
@@ -1412,13 +1828,23 @@ export function createStory(d3, data, opts) {
     });
     const idea = g.append("text").attr("x", 0).attr("y", y + fs * 0.6).attr("font-size", fs * 0.85)
       .attr("fill", P.inkSecondary).attr("opacity", 0);
-    wrap(idea, "On the list, not yet tested: the most extraordinary 52-week stretch; when a champion first "
-      + "became elite, and how long it took to be recognised; the biggest single-match upsets.", W, fs * 1.25);
+    wrap(idea, "Next on the list, not tested yet: the best 52-week stretch, the point at which each champion "
+      + "became elite, and the biggest single-match upsets.", W, fs * 1.25);
     idea.transition().delay(late(rows.length)).duration(400).attr("opacity", 1);
   }
 
-  const draw = { title, winprob, elo, versus, aging, drift, revision, network, timeline, lines, mountains, peaks,
-    certainty, simplex: simplexView, slams: slamsView, trust, limits, thanks };
+  const draw = { title, winprob, versus, aging, localform, revision, network, timeline, lines, mountains, peaks,
+    certainty, simplex: simplexView, longevity, slams: slamsView, counterfactual, trust, limits, thanks };
+
+  // The current slide's toggle, if any. A choice redraws the view in place; it survives rebuilds.
+  function setControls(ph) {
+    const c = overlay && CONTROLS[ph.controls];
+    overlay?.setControls(c ? { ...c, value: choice(ph.controls), onChange: (value) => {
+      overlay.state[ph.controls] = value;
+      overlay.hide();
+      draw[ph.view](ph, svg.transition().duration(600).ease(d3.easeCubicInOut));
+    } } : null);
+  }
 
   return {
     node: svg.node(),
@@ -1434,11 +1860,16 @@ export function createStory(d3, data, opts) {
         .ease(d3.easeCubicInOut) : t0();
       for (const [k, g] of Object.entries(views)) {
         const on = k === ph.view;
-        g.style("pointer-events", on ? null : "none");
+        g.style("pointer-events", on ? null : "none").attr("aria-hidden", on ? null : "true");
+        if (on) g.style("visibility", "visible");
         if (!on && k !== current) continue;
-        g.transition(t).attr("opacity", on ? 1 : 0);
+        // Out of the way of find-in-page and screen readers once it has faded, unless it is back by then.
+        g.transition(t).attr("opacity", on ? 1 : 0)
+          .on("end", () => { if (k !== PHASES[shown].view) g.style("visibility", "hidden"); });
       }
+      overlay?.hide();
       draw[ph.view](ph, t);
+      setControls(ph);
       current = ph.view;
     },
   };

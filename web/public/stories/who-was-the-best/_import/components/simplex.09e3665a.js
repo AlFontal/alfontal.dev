@@ -42,11 +42,12 @@ export function simplex(d3, spec) {
     for (const d of spec.cells) {
       const [cx, cy] = xy(d.hard, d.clay, d.grass);
       const fill = tint(players[d.leader].color, binOf(d.p));
-      cells.append("polygon").attr("points", hex(cx, cy, R).map((p) => p.join(",")).join(" "))
+      const cell = cells.append("polygon").attr("points", hex(cx, cy, R).map((p) => p.join(",")).join(" "))
         .attr("fill", fill).attr("stroke", P.bg).attr("stroke-width", 1.2)
-        .attr("data-leader", d.leader)
-        .append("title").text(`Hard ${pct(d.hard)}, clay ${pct(d.clay)}, grass ${pct(d.grass)}: `
-          + `${players[d.leader].short}, ${pct(d.p)} chance of the highest peak`);
+        .attr("data-leader", d.leader);
+      if (spec.nativeTitles === false) continue;            // the story has its own tooltip
+      cell.append("title").text(`Hard ${pct(d.hard)}, clay ${pct(d.clay)}, grass ${pct(d.grass)}: `
+        + `${players[d.leader].short}, ${pct(d.p)} chance of the highest peak`);
     }
 
     // Iso-lines and ternary axes: ticks extend each iso-line outwards past its edge.
@@ -90,6 +91,9 @@ export function simplex(d3, spec) {
         baseline: "central", style: "italic", rotate: a.rot });
     }
 
+    // Leader and probability of a named mix; the name alone when the spec has no probability for it.
+    const verdict = (n) => players[n.leader].short + (n.p == null ? "" : ` ${pct(n.p)}`);
+
     // Corners: the single-surface weightings with their leader and probability.
     const corners = svg.append("g").attr("id", "corners");
     // Beside the base corners in landscape; under them in portrait, where the sides are tight.
@@ -127,7 +131,7 @@ export function simplex(d3, spec) {
     }
     for (const n of spec.compact ? [] : spec.named) {
       const [x, y] = xy(n.hard, n.clay, n.grass);
-      const who = `${players[n.leader].short} ${pct(n.p)}`;
+      const who = verdict(n);
       // Try preferred side then the other, one line then two; keep the first box that stays
       // inside the triangle (ticks live just outside) and clears earlier labels.
       const other = n.side === "left" ? "right" : "left";
@@ -189,7 +193,7 @@ export function simplex(d3, spec) {
         const t = text(key, kx, ky + label * 3 + 8 + 2 * r + spec.players.length * rowH + label * 1.4 * (j + 0.6),
           undefined, { size: label, color: P.ink });
         t.append("tspan").attr("font-weight", "bold").text(`${n.label[0]}  ${n.label}: `);
-        t.append("tspan").text(`${players[n.leader].short} ${pct(n.p)}`);
+        t.append("tspan").text(verdict(n));
       });
     }
   });
